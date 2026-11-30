@@ -11,6 +11,15 @@ of the package version below.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-30
+
+### Offline operator closeout
+
+- Freeze an expected manifest and verifier key profile in an operator case. Rescan local signed evidence against those expectations and identify new, changed and cleared exceptions.
+- Assign defects for correction and review attention exceptions with supporting evidence digests and a separate reviewer's decision. Restarts restore owners, proposals and outcomes. A change in the affected action's verified evidence returns its disposition to review.
+- Require clean reconciliation and completed reviews to close a case. Reopen explicitly when fresh evidence arrives. Keep competing signed receipt commitments across scans and linked successors.
+- Replay a bounded hash-linked history, detect stale/concurrent updates, and export or restore under an independent head pin. Existing manifests, bundles and one-shot checks remain compatible. [Migration and CLI walkthrough](docs/operator-closeout.md).
+
 ### Added
 
 - Accept a signed `AuthorizationDecision` (`consequence-rail/authorization-decision/v0.1`) on `authorize`. An authorizer key, never the rail's key, signs one decision over one exact action digest with a lifetime of at most one day. The rail verifies it against a separate `authorizer` trust role, records an `AUTHORIZATION_DECISION_ACCEPTED` event, and reports `authorization_decision_digest` and `authorizer_key_id` on the action view. `requireSignedAuthorization` on the rail, and `--require-signed-authorization` on the sidecar, refuse the unsigned claim with `AUTHORIZATION_SIGNATURE_REQUIRED`, so the agent that proposes an action cannot also approve it. Trusted-keys files gain an optional `authorizer` role that leaves existing `trust_config_digest` values unchanged.
@@ -717,7 +726,8 @@ Public source release on 27 July 2026.
 
 Initial public source release on 23 July 2026.
 
-[Unreleased]: https://github.com/EauDoon/consequence-rail/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/EauDoon/consequence-rail/commits/main/
+[2.0.0]: https://github.com/EauDoon/consequence-rail/compare/v0.4.0...main
 [0.4.0]: https://github.com/EauDoon/consequence-rail/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/EauDoon/consequence-rail/compare/v0.2.20...v0.3.0
 [0.2.20]: https://github.com/EauDoon/consequence-rail/commit/418a212e8e7dfec8c158e99e0973bb22e3038e0a
