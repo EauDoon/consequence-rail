@@ -11,6 +11,9 @@ of the package version below.
 
 ## [Unreleased]
 
+- Save a path-free, digest-pinned closeout gap packet identifying exact missing bundle quantities, ancestry heads, source alternatives and supporting documents for active approvals.
+- Recheck repaired handoffs against fresh local evidence, showing cleared, improved, unchanged, worsened and new deficits. Operator decisions and scope limits stay visible in the packet.
+
 ## [2.1.0] - 2026-11-30
 
 - Verify originals against the selected scan in a pinned V2 archive, under the registered verifier trust policy. Review missing, substituted, extra or invalid originals, retained receipt commitments and the distinction between historical matches and current coverage.

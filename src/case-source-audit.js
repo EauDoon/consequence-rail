@@ -107,7 +107,8 @@ function sourceCoverage(journal, predecessors, selected, available, consumed) {
     const match = candidates.find(item => consumed.has(item.index)) ?? candidates[0];
     if (match) consumed.add(match.index);
     return { ...row, receipt_verified: matches.length > 0, verified: Boolean(match),
-      original_source_known: Boolean(originals?.size), verified_original_digest: match?.row.bundle_digest ?? null };
+      original_source_known: Boolean(originals?.size), verified_original_digest: match?.row.bundle_digest ?? null,
+      original_bundle_digests: [...(originals ?? [])].sort() };
   }
   return {
     inherited_receipts: inherited.map(row => inspect(row, origin.get(binding(row)))),
@@ -116,7 +117,11 @@ function sourceCoverage(journal, predecessors, selected, available, consumed) {
 }
 
 /** Read-only attestation comparison. Paths and raw operator evidence stay outside the report. */
-export function auditCaseSources(archiveFile, paths, expected, revision, predecessorPaths, trustProfile, trust) {
+export function auditCaseSources(...args) {
+  return inspectCaseSources(...args).report;
+}
+
+export function inspectCaseSources(archiveFile, paths, expected, revision, predecessorPaths, trustProfile, trust) {
   const journal = pinnedArchive(readArtifactFile(archiveFile), expected);
   insist(digest(trustProfile) === digest(journal.state.trust),
     "Supply the original case verification profile and keys.", "CASE_TRUST_MISMATCH");
@@ -155,7 +160,7 @@ export function auditCaseSources(archiveFile, paths, expected, revision, predece
     !mismatches.length && !invalid.length && !unexpected.length;
   const scopeVerified = scanMatched && current && [...coverage.inherited_receipts, ...coverage.historical_receipts]
     .every(row => row.verified);
-  return { format: "rail-operator-source-audit/v1", case_id: journal.state.case_id, head: journal.state.head,
+  const report = { format: "rail-operator-source-audit/v1", case_id: journal.state.case_id, head: journal.state.head,
     phase: journal.state.phase, trust: journal.state.trust, archive_chain_verified: true,
     selected_scan_reconciled: selected ? reconcileObservations(journal.state.manifest, required).reconciled : null,
     recorded_case: { ready_to_close: readyToClose(journal.state), scan_required: journal.state.needs_scan,
@@ -167,9 +172,11 @@ export function auditCaseSources(archiveFile, paths, expected, revision, predece
     observation_mismatches: mismatches, invalid_originals: invalid, unverified_archived_inputs: unverified,
     other_scans_with_unverified_inputs: scans.filter(event => event !== selected &&
       event.data.observations.some(row => !row.valid)).map(event => event.revision),
-    predecessor_archives_verified: predecessors.length, ...coverage,
+    predecessor_archives_verified: predecessors.length,
+    next_predecessor_head: registration(predecessors.at(-1) ?? journal).predecessor_head ?? null, ...coverage,
     limits: ["The external head pins the unsigned journal contents. It does not authenticate local operator identities.",
       "This verifies the selected scan and retained receipt commitments only. Earlier inventories and operator supporting documents are outside this result.",
       "Receipt profiles receive integrity checks. Audit profiles also receive lifecycle semantic replay.",
       "Substitution candidates share an action with a missing original. This does not establish intent or decide a settlement."] };
+  return { report, state: journal.state, observations: required };
 }
