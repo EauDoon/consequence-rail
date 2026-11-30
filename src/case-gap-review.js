@@ -127,13 +127,27 @@ export function readGapReview(path, expected, current, observations) {
     const key = digest({ action_digest: row.action_digest, bundle_digest: row.bundle_digest });
     multiplicity.set(key, (multiplicity.get(key) ?? 0) + 1);
   }
+  const unverified = new Map();
   for (const row of prior.gaps) {
+    if (row.kind === "observation_mismatch") {
+      const record = observations[row.target.index];
+      insist(Number.isSafeInteger(row.target.index) && record?.valid &&
+        digest(row.target) === digest({ index: row.target.index, bundle_digest: record.bundle_digest }),
+        "Observation mismatch must identify the original pinned scan row.", "GAP_PACKET_INVALID");
+      const key = digest({ action_digest: record.action_digest, bundle_digest: record.bundle_digest });
+      unverified.set(key, (unverified.get(key) ?? 0) + 1);
+    }
     if (row.kind === "missing_bundle") {
+      const key = digest(row.target);
+      unverified.set(key, (unverified.get(key) ?? 0) + row.quantity);
       insist(row.quantity <= (multiplicity.get(digest(row.target)) ?? 0),
         "Missing bundle quantity exceeds the pinned scan inventory.", "GAP_PACKET_INVALID");
     } else if (row.kind !== "surplus_bundle") {
       insist(row.quantity === 1, "Only bundle deficits or surpluses carry multiple copies.", "GAP_PACKET_INVALID");
     }
+  }
+  for (const [key, count] of unverified) {
+    insist(count <= multiplicity.get(key), "Unverified copies exceed the recorded count.", "GAP_PACKET_INVALID");
   }
   const approvals = new Set();
   for (const row of prior.approvals) {
