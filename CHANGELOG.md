@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Bind an independently pinned human adoption or refusal to the exact withdrawal events in a verified closeout. A later handoff checks the earlier receipt and applies fresh withdrawal and evidence checks beyond the adopted head.
+
 - Assess a later same-series handoff with three independent pins. Replay the exact prior prefix, verify current evidence, and distinguish improved coverage from withdrawn requirements, including temporary withdrawals between the two endpoint scans. Publish a new packet only for a verified extension.
 
 - Save a path-free, digest-pinned closeout gap packet identifying exact missing bundle quantities, ancestry heads, source alternatives and supporting documents for active approvals.

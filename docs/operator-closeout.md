@@ -118,6 +118,50 @@ The command preserves both archives and the earlier packet. If a scope withdrawa
 
 Use a descriptive archive name such as `later.json` outside the journal. A directory containing an operator archive named `base.json` is recognized as a journal. Operator labels in the archive require independent attribution.
 
+## Record the owner's decision on one held withdrawal
+
+When `case advance` reports `scope_review_required`, its output includes an `adoption_scope` and canonical `scope_digest`. The scope binds the earlier head and gap packet, the candidate head and freshly verified gap packet, and every material withdrawal. Each entry identifies its journal revision, event hash and exact change. This includes a temporary inventory reduction later restored, an invalid observation removed, a change in recorded verification metadata, and the actual removal event for an approved disposition. Two equal reductions at different revisions have different IDs.
+
+The owner should inspect those records and decide outside the CLI. Retain their original decision in an independent decision record. The following JSON shows the required fields; replace every placeholder.
+
+```json
+{
+  "format": "rail-owner-scope-decision/v1",
+  "scope_digest": "<digest from the held assessment>",
+  "decision": "adopt",
+  "change_ids": ["<first exact change ID>", "<second exact change ID>"],
+  "owner": "<accountable operator reference>",
+  "authority_reference": "<external decision or policy reference>",
+  "rationale": "<why these specific withdrawals are acceptable>"
+}
+```
+
+Use `decline` to record a refusal. Enumerate every listed change exactly once, in any order. Store and communicate the canonical SHA-256 base64url digest separately from the file. To calculate it from your independently retained copy, use the same canonical JSON procedure as other artifact pins.
+
+```sh
+node --input-type=module -e 'import {digest} from "./src/canonical.js"; import {readArtifactFile} from "./src/artifact-files.js"; console.log(digest(readArtifactFile(process.argv[1])))' decision.json
+```
+
+Reverify the same candidate with the full original evidence set, its original trust policy and any current approval documents or predecessor archives. Use the independently obtained record digest in addition to the three earlier pins.
+
+```sh
+node cmd/crctl.js case adopt held.json prior-gaps.json refund.json --from-head PRIOR_HEAD --expect-digest HELD_HEAD --expect-other-digest PRIOR_PACKET_DIGEST --owner-record decision.json --expect-owner-digest DECISION_DIGEST --out adoption.json
+```
+
+Only a fully verified, otherwise held candidate with an exact affirmative decision produces an adoption receipt. It includes the old and new gap packets, their scope, and the owner record digest. The owner label, authority text and rationale stay in the separate decision record. A decline, missing current evidence or a candidate without a withdrawal cannot publish a receipt. An invalid pin, a stale or mismatched scope, or any missing, duplicate or additional change ID is refused. Store the returned `receipt_digest` independently. Repeating `advance` still reports the original withdrawal hold.
+
+## Review a later archive against an adopted baseline
+
+Supply the pinned adoption receipt and the original, independently pinned owner record. Use the adopted head as `--from-head`. The later archive must include that exact head as a strict journal prefix.
+
+```sh
+node cmd/crctl.js case followup later.json adoption.json refund.json --from-head HELD_HEAD --expect-digest LATER_HEAD --expect-other-digest RECEIPT_DIGEST --owner-record decision.json --expect-owner-digest DECISION_DIGEST --out later-gaps.json
+```
+
+Follow-up rebuilds the accepted change list from the raw historical prefix and validates both earlier gap packets against their recorded inventory and policy. It then verifies the current originals and applies the ordinary transition rules to every revision after the adopted head. A later withdrawal, even one of identical quantity for the same bundle, requires a separate owner decision. A held or incomplete follow-up publishes no new baseline. If a later withdrawal merits separate review, use the accepted receipt's `review` as the earlier gap packet with its `scope.candidate_review_digest`, and obtain a fresh decision for the new scope.
+
+These records are unsigned. Their pins establish which bytes were supplied. Authenticating the owner, confirming authority, and judging the rationale remain with the receiving organization. Follow-up relies on the pinned records for the earlier source-verification result. It freshly verifies the later evidence. Both workflows are local and leave journal state intact.
+
 ## Recover a 2.0.0 journal with an accidental nested export
 
 Version 2.1.0 refuses to create an export, new case, restore or linked successor inside a journal. In 2.0.0 a nested output could succeed and make subsequent case reads fail with `CASE_INTEGRITY`. To recover a previously affected directory, use the independently recorded head and a destination outside the original case.
