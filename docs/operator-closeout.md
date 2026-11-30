@@ -92,6 +92,32 @@ Each run independently verifies the current evidence. The prior packet supplies 
 
 The packet lists earlier scan revisions containing unverified inputs. It excludes earlier inventories, rejected or superseded proposals, and the truth of evidence assertions. A hash can demonstrate that supplied document contents match what was referenced. Independent evidence remains necessary to establish who reviewed those contents or whether a decision was justified.
 
+## Assess a later case head
+
+Use `case recheck` when the archive head is unchanged. If an operator has reopened the case, recorded another scan or entered a new decision, use `case advance` to decide whether the newer handoff can become your next review baseline. Keep the earlier case head and the digest of its gap packet separately. Obtain the candidate head independently of the candidate archive.
+
+```sh
+node cmd/crctl.js case advance later.json original-gaps.json refund.json \
+  --from-head PRIOR_HEAD --expect-digest LATER_HEAD --expect-other-digest PRIOR_PACKET_DIGEST \
+  --supporting-document ticket.json --out accepted-gaps.json
+```
+
+Supply the full set of originals and current approval documents. Supply the registered key policy and any needed predecessor archives just as for `case gaps`. A predecessor archive establishes source provenance for an inherited receipt. It cannot make a separately registered case into a revision of this journal.
+
+The command verifies the candidate's entire journal and locates the old head as a proper prefix. It replays that exact prefix to validate the previous packet against its own scan, approvals and trust policy. The retained packet describes the baseline evidence that its author reported. New evidence receives fresh verification. Same heads, reversed histories, siblings that diverged before the old head, independent registrations and successor series are refused. Other valid branches may extend the same old head. The supplied archive and pins cannot establish which branch is globally latest.
+
+Read three parts of the assessment.
+
+- `inventory` compares the two endpoint scans. A decrease in the required count is a withdrawal, even when it makes a missing-copy deficit go away. Recovery or loss of evidence is reported for an unchanged requirement count. `invalid_inventory` compares counts by verification error code. An invalid observation carries no independently verifiable original digest.
+- `scan_transitions` shows each appended scan's added and withdrawn bundle counts and invalid-input changes. A sequence of two copies, then one, then two has equal endpoint totals and a visible intermediate withdrawal. `appended_events` gives the revision, hash and type for each added record, including actual close and reopen events. A change in the recorded verification metadata for the same bundle also requires scope review.
+- `approval_changes` distinguishes new, withdrawn and replaced active approvals using the original decision event hash. It also shows whether the document for a retained approval gained or lost verification. The candidate's complete gap packet describes any unresolved evidence or policy work.
+
+`verified_extension` means this candidate is a strict descendant with a verified closed handoff and no observed inventory withdrawal or replacement or removal of a baseline approval. This outcome exits 0 and can write a fresh, exclusive packet with `--out`. `scope_review_required` means the candidate's own handoff verified but a withdrawal or approval change requires an operator to decide whether to adopt the revised scope. `candidate_not_verified` means the newer handoff still lacks verified closeout. Both holds exit 1, report their evidence on stdout and leave the requested packet destination untouched. Errors, including mismatched pins, also leave the destination untouched.
+
+The command preserves both archives and the earlier packet. If a scope withdrawal was legitimate, inspect the identified event revisions, the final inventory and any replaced approvals. The case owner should record their adoption decision and rationale in the team's independent decision record. Include the prior head, candidate head, packet digest, affected counts or approval identifiers, and the authority for accepting that change. Keep the old packet and the held assessment with that record. Only after that human decision and fresh evidence verification should the recipient create a new baseline with `case gaps` against the independently confirmed candidate head. That packet describes the candidate's evidence. The separate decision record documents the operator's acceptance of the change.
+
+Use a descriptive archive name such as `later.json` outside the journal. A directory containing an operator archive named `base.json` is recognized as a journal. Operator labels in the archive require independent attribution.
+
 ## Recover a 2.0.0 journal with an accidental nested export
 
 Version 2.1.0 refuses to create an export, new case, restore or linked successor inside a journal. In 2.0.0 a nested output could succeed and make subsequent case reads fail with `CASE_INTEGRITY`. To recover a previously affected directory, use the independently recorded head and a destination outside the original case.
