@@ -79,6 +79,9 @@ Usage:
   crctl case decide <dir> <reviewer> <issue> approve|reject <reason> --expect-digest <head>
   crctl case close|reopen <dir> <actor> <reason> --expect-digest <head>
   crctl case export <dir> --out <archive.json> [--expect-digest <head>]
+  crctl case audit <archive.json> [original...] --expect-digest <case-head> [--trusted-keys <file>]
+                   [--scan-revision <n>] [--predecessor-archive <file> ...]
+  crctl case salvage <old-dir> --expect-digest <case-head> --out <external-archive.json>
   crctl case restore <new-dir> <archive.json> --expect-digest <head>
   crctl case continue <new-dir> <prior-dir> <actor> --expect-digest <head>
   crctl trust demo [--out <new-file>]
@@ -350,6 +353,7 @@ async function main() {
 
   if (command === "case") {
     const result = runCase(subcommand, positional.slice(2), options, loadTrust);
+    if (subcommand === "audit" && !result.verified_current_scope) process.exitCode = 1;
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
     return;
   }

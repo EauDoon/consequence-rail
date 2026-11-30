@@ -1,5 +1,5 @@
-import { lstatSync, mkdirSync, opendirSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, mkdirSync, opendirSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { MAX_ARTIFACT_BYTES, readArtifactFile, serializeArtifact, writeExclusiveArtifactText } from "./artifact-files.js";
 import { CASE_FORMAT, MAX_REVISIONS, applyRecord, freshState, insist, makeRecord } from "./closeout-case.js";
 
@@ -27,9 +27,36 @@ function replay(input) {
   return { state, events: input.events };
 }
 
+/** A journal owns its directory. Publishing an ordinary file or child case there
+ * would make the original unreadable on its next replay. Resolve directory aliases. */
+function guardDestination(destination) {
+  let parent = realpathSync(dirname(resolve(destination)));
+  for (;;) {
+    const checkpoint = join(parent, base);
+    const stat = lstatSync(checkpoint, { throwIfNoEntry: false });
+    if (stat?.isFile() && stat.size <= MAX_ARTIFACT_BYTES) {
+      let candidate;
+      try { candidate = readArtifactFile(checkpoint); } catch { /* An unrelated base.json. */ }
+      insist(candidate?.format !== CASE_FORMAT || !Array.isArray(candidate.events),
+        "Choose a destination outside the operator case directory.", "CASE_DESTINATION_INSIDE");
+    }
+    const next = dirname(parent);
+    if (next === parent) return;
+    parent = next;
+  }
+}
+
+export function pinnedArchive(input, expected) {
+  const journal = replay(input);
+  assertHead(journal.state, expected);
+  return journal;
+}
+
 /** Publish the whole starting checkpoint atomically, including a multi-revision restore. */
 function initialize(dir, input) {
   const serialized = serializeArtifact(input);
+  dir = resolve(dir);
+  guardDestination(dir);
   try { mkdirSync(dir, { mode: 0o700 }); }
   catch (err) { if (err.code !== "EEXIST") throw err; }
   directory(dir);
@@ -50,14 +77,20 @@ export function openCase(dir, actor, data) {
   return state;
 }
 
-export function readCase(dir, expected) {
+export function readCase(dir, expected, salvage = false) {
   directory(dir);
   const listing = opendirSync(dir);
   const files = [];
-  let size = 0;
+  let size = 0, ignored = 0;
   try {
     for (let item; (item = listing.readSync());) {
       if (item.isDirectory() && item.name.startsWith(".crctl-output-")) continue;
+      if (salvage && item.name !== base && !item.name.startsWith("revision-")) {
+        // Archives and successor directories created by an earlier CLI are untracked.
+        // Do not open, remove, or enumerate their contents. A separate head is mandatory.
+        insist(++ignored <= 1024, "Too many unrelated entries in the legacy case directory.");
+        continue;
+      }
       insist(item.isFile() && (item.name === base || /^revision-[0-9]{4}\.json$/.test(item.name)) &&
         files.length < MAX_REVISIONS, "Unexpected case directory contents.", "CASE_INTEGRITY");
       size += lstatSync(join(dir, item.name)).size;
@@ -74,8 +107,8 @@ export function readCase(dir, expected) {
     applyRecord(journal.state, record);
     journal.events.push(record);
   }
-  if (expected !== undefined) assertHead(journal.state, expected);
-  return journal;
+  if (expected !== undefined || salvage) assertHead(journal.state, expected);
+  return { ...journal, ignored_entries: ignored };
 }
 
 export function appendCase(dir, journal, expected, type, actor, data) {
@@ -91,12 +124,12 @@ export function appendCase(dir, journal, expected, type, actor, data) {
 }
 
 export function exportCase(journal, target) {
+  guardDestination(target);
   const data = archive(journal.events, journal.state);
   writeExclusiveArtifactText(target, serializeArtifact(data));
 }
 export function restoreCase(dir, input, expected) {
-  const journal = replay(input);
-  assertHead(journal.state, expected);
+  const journal = pinnedArchive(input, expected);
   initialize(dir, input);
   return journal.state;
 }

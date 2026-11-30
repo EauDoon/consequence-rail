@@ -3,6 +3,7 @@ import { digest } from "./canonical.js";
 import { caseQueue, caseStatus, insist, receiptMemory, verifyObservations } from "./closeout-case.js";
 import { appendCase, exportCase, openCase, readCase, restoreCase } from "./case-journal.js";
 import { demoTrustConfig, parseTrustedKeys } from "./trust-config.js";
+import { auditCaseSources, MAX_AUDIT_ORIGINALS } from "./case-source-audit.js";
 import { usage } from "./cli-args.js";
 
 const commands = {
@@ -19,6 +20,8 @@ const commands = {
   history: [1, 1, ["expect-digest"]],
   export: [1, 1, ["expect-digest", "out"]],
   restore: [2, 2, ["expect-digest"]],
+  salvage: [1, 1, ["expect-digest", "out"]],
+  audit: [1, MAX_AUDIT_ORIGINALS + 1, ["expect-digest", "scan-revision", "predecessor-archive", "trusted-keys"]],
 };
 function pinnedTrust(trust) {
   return { ...trust.profile, trust_config_digest: trust.profile.trust_config_digest ??
@@ -33,6 +36,12 @@ export function runCase(command, args, options, loadTrust) {
   }
   const [dir, actor, issue, argument, reason] = args;
   const expected = options["expect-digest"];
+  if (command === "audit") {
+    const trust = loadTrust(options);
+    return auditCaseSources(dir, args.slice(1), expected, options["scan-revision"],
+      options["predecessor-archive"] ?? [], pinnedTrust(trust),
+      { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
+  }
   if (command === "open") {
     const [, case_id, manifestFile, registrar] = args;
     const manifest = readArtifactFile(manifestFile);
@@ -46,6 +55,12 @@ export function runCase(command, args, options, loadTrust) {
     const { state: prior } = readCase(args[1], expected);
     return caseStatus(openCase(dir, args[2], { case_id: prior.case_id, manifest: prior.manifest,
       trust: prior.trust, predecessor_head: prior.head, prior_receipts: receiptMemory(prior) }));
+  }
+  if (command === "salvage") {
+    if (!expected || !options.out) throw usage("Case salvage requires --expect-digest and --out.");
+    const journal = readCase(dir, expected, true);
+    exportCase(journal, options.out);
+    return { ...caseStatus(journal.state), ignored_entries: journal.ignored_entries };
   }
   const journal = readCase(dir, expected), { state } = journal;
   switch (command) {
