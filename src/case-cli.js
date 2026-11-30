@@ -1,11 +1,13 @@
 import { readArtifactFile } from "./artifact-files.js";
 import { digest } from "./canonical.js";
 import { caseQueue, caseStatus, insist, receiptMemory, verifyObservations } from "./closeout-case.js";
-import { appendCase, exportCase, openCase, readCase, restoreCase } from "./case-journal.js";
+import { appendCase, exportCase, openCase, readCase, restoreCase, writeCaseArtifact } from "./case-journal.js";
 import { demoTrustConfig, parseTrustedKeys } from "./trust-config.js";
-import { auditCaseSources, MAX_AUDIT_ORIGINALS } from "./case-source-audit.js";
+import { inspectCaseSources, MAX_AUDIT_ORIGINALS } from "./case-source-audit.js";
+import { buildGapReview, compareGapReviews, readGapReview } from "./case-gap-review.js";
 import { usage } from "./cli-args.js";
 
+const gapFlags = ["expect-digest", "trusted-keys", "predecessor-archive", "supporting-document", "out"];
 const commands = {
   open: [4, 4, ["trusted-keys"]],
   continue: [3, 3, ["expect-digest"]],
@@ -21,6 +23,8 @@ const commands = {
   export: [1, 1, ["expect-digest", "out"]],
   restore: [2, 2, ["expect-digest"]],
   salvage: [1, 1, ["expect-digest", "out"]],
+  gaps: [1, MAX_AUDIT_ORIGINALS + 1, gapFlags],
+  recheck: [2, MAX_AUDIT_ORIGINALS + 2, [...gapFlags, "expect-other-digest"]],
   audit: [1, MAX_AUDIT_ORIGINALS + 1, ["expect-digest", "scan-revision", "predecessor-archive", "trusted-keys"]],
 };
 function pinnedTrust(trust) {
@@ -36,11 +40,23 @@ export function runCase(command, args, options, loadTrust) {
   }
   const [dir, actor, issue, argument, reason] = args;
   const expected = options["expect-digest"];
-  if (command === "audit") {
+  if (["audit", "gaps", "recheck"].includes(command)) {
+    const compare = command === "recheck";
+    if (compare && !options["expect-other-digest"]) throw usage("Supply the independently retained packet digest.");
     const trust = loadTrust(options);
-    return auditCaseSources(dir, args.slice(1), expected, options["scan-revision"],
+    const inspected = inspectCaseSources(dir, args.slice(compare ? 2 : 1), expected, options["scan-revision"],
       options["predecessor-archive"] ?? [], pinnedTrust(trust),
       { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
+    if (command === "audit") return inspected.report;
+    const review = buildGapReview(inspected, options["supporting-document"] ?? []);
+    const result = { review_digest: digest(review), review };
+    if (compare) {
+      const prior = readGapReview(args[1], options["expect-other-digest"], review, inspected.observations);
+      result.compared_review_digest = options["expect-other-digest"];
+      result.comparison = compareGapReviews(prior, review);
+    }
+    if (options.out) writeCaseArtifact(options.out, review);
+    return result;
   }
   if (command === "open") {
     const [, case_id, manifestFile, registrar] = args;
