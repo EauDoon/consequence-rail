@@ -51,7 +51,9 @@ Use `crctl case open` to register the expected manifest and verification policy.
 settlement bundles, assign each exception, and record an independent review of the owner's
 supporting evidence. A matching inventory and completed reviews allow the operator to close
 the case. Share an archive with its independently retained case head to resume on another
-workstation. [Operator workflow and migration](docs/operator-closeout.md).
+workstation. A recipient can verify the archived inventory against the original files with
+`crctl case audit handoff.json bundle.json --expect-digest HEAD`.
+[Operator workflow and migration](docs/operator-closeout.md).
 
 ## Two invariants
 
@@ -694,7 +696,7 @@ Read:
 
 ## Project status
 
-This checkout contains the experimental v2.0.0 source release. It is a
+This checkout contains the experimental v2.1.0 source release. It is a
 reference implementation, not a production deployment or hosted service.
 The public release status and maintenance boundaries are recorded in
 [`docs/release-status.md`](docs/release-status.md).

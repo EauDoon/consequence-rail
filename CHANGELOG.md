@@ -11,6 +11,12 @@ of the package version below.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-11-30
+
+- Verify originals against the selected scan in a pinned V2 archive, under the registered verifier trust policy. Review missing, substituted, extra or invalid originals, retained receipt commitments and the distinction between historical matches and current coverage.
+- Check predecessor heads and exact source artifacts when auditing successor cases. Operators can distinguish a matching receipt in a different projection from the original source recorded by the predecessor.
+- Refuse case publication inside an existing journal, including aliased parent paths. Previously a nested export or successor could report success while leaving its source journal unreadable. Recover such cases to a separate archive with an independent head pin and retain every companion file.
+
 ## [2.0.0] - 2026-11-30
 
 ### Offline operator closeout
@@ -727,7 +733,8 @@ Public source release on 27 July 2026.
 Initial public source release on 23 July 2026.
 
 [Unreleased]: https://github.com/EauDoon/consequence-rail/commits/main/
-[2.0.0]: https://github.com/EauDoon/consequence-rail/compare/v0.4.0...main
+[2.1.0]: https://github.com/EauDoon/consequence-rail/compare/c37c03f254fb2ad91c40b103fe16a56e05370387...main
+[2.0.0]: https://github.com/EauDoon/consequence-rail/compare/v0.4.0...c37c03f254fb2ad91c40b103fe16a56e05370387
 [0.4.0]: https://github.com/EauDoon/consequence-rail/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/EauDoon/consequence-rail/compare/v0.2.20...v0.3.0
 [0.2.20]: https://github.com/EauDoon/consequence-rail/commit/418a212e8e7dfec8c158e99e0973bb22e3038e0a
