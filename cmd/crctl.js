@@ -32,6 +32,7 @@ import { reviewRecovery, compareRecovery, linkRecovery } from "../src/recovery-r
 import { settlementMarkdown, recoveryMarkdown } from "../src/review-markdown.js";
 import { parseCliArgs, usage } from "../src/cli-args.js";
 import { demoTrustConfig, loadTrustedKeysFile } from "../src/trust-config.js";
+import { runCase } from "../src/case-cli.js";
 import { VERSION } from "../src/version.js";
 
 function assertFlags(options, allowed) {
@@ -70,6 +71,16 @@ Usage:
   crctl recovery-preflight compare <left> <right> [--at <ISO timestamp>] [--json]
   crctl recovery-preflight link <settlement> <drill> [--at <ISO timestamp>] [--json]
   crctl recovery-preflight verify-many <file>... [--at <ISO timestamp>] [--json]
+  crctl case open <dir> <case-id> <manifest> <actor> [--trusted-keys <file>]
+  crctl case scan <dir> <actor> [artifact...] --expect-digest <head> [--trusted-keys <file>]
+  crctl case queue|status|history <dir> [--expect-digest <head>]
+  crctl case assign <dir> <actor> <issue> <owner> --expect-digest <head>
+  crctl case propose <dir> <owner> <issue> <evidence.json> <reason> --expect-digest <head>
+  crctl case decide <dir> <reviewer> <issue> approve|reject <reason> --expect-digest <head>
+  crctl case close|reopen <dir> <actor> <reason> --expect-digest <head>
+  crctl case export <dir> --out <archive.json> [--expect-digest <head>]
+  crctl case restore <new-dir> <archive.json> --expect-digest <head>
+  crctl case continue <new-dir> <prior-dir> <actor> --expect-digest <head>
   crctl trust demo [--out <new-file>]
   crctl --help
   crctl --version
@@ -336,6 +347,12 @@ async function main() {
     }
   }
   const [command, subcommand, target] = positional;
+
+  if (command === "case") {
+    const result = runCase(subcommand, positional.slice(2), options, loadTrust);
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    return;
+  }
 
   if (command === "demo") {
     if (subcommand === "find") {
