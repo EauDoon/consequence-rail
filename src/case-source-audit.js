@@ -122,10 +122,23 @@ export function auditCaseSources(...args) {
 }
 
 export function inspectCaseSources(archiveFile, paths, expected, revision, predecessorPaths, trustProfile, trust) {
-  const journal = pinnedArchive(readArtifactFile(archiveFile), expected);
-  insist(digest(trustProfile) === digest(journal.state.trust),
-    "Supply the original case verification profile and keys.", "CASE_TRUST_MISMATCH");
-  const predecessors = verifyLineage(journal, predecessorPaths);
+  const journal = readRegisteredArchive(archiveFile, expected, trustProfile);
+  return inspectRegisteredSources(journal, paths, revision, predecessorPaths, trust);
+}
+
+export function readRegisteredArchive(file, expected, profile) {
+  const journal = pinnedArchive(readArtifactFile(file), expected);
+  insist(digest(profile) === digest(journal.state.trust), "Supply the original case verification profile and keys.",
+    "CASE_TRUST_MISMATCH");
+  return journal;
+}
+
+export function inspectRegisteredSources(journal, paths, revision, predecessorPaths, trust) {
+  return inspectVerifiedJournal(journal, paths, revision, verifyLineage(journal, predecessorPaths), trust);
+}
+
+/** Internal replay of a journal already checked against its archive pin. */
+export function inspectVerifiedJournal(journal, paths, revision, predecessors, trust) {
   const { selected, scans } = selectScan(journal, revision);
   const required = selected?.data.observations ?? [];
   const available = verifiedFiles(paths, trust).map((row, index) => ({ row, index }));
@@ -178,5 +191,5 @@ export function inspectCaseSources(archiveFile, paths, expected, revision, prede
       "This verifies the selected scan and retained receipt commitments only. Earlier inventories and operator supporting documents are outside this result.",
       "Receipt profiles receive integrity checks. Audit profiles also receive lifecycle semantic replay.",
       "Substitution candidates share an action with a missing original. This does not establish intent or decide a settlement."] };
-  return { report, state: journal.state, observations: required };
+  return { report, state: journal.state, observations: required, journal };
 }

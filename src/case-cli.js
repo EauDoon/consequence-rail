@@ -3,8 +3,9 @@ import { digest } from "./canonical.js";
 import { caseQueue, caseStatus, insist, receiptMemory, verifyObservations } from "./closeout-case.js";
 import { appendCase, exportCase, openCase, readCase, restoreCase, writeCaseArtifact } from "./case-journal.js";
 import { demoTrustConfig, parseTrustedKeys } from "./trust-config.js";
-import { inspectCaseSources, MAX_AUDIT_ORIGINALS } from "./case-source-audit.js";
+import { inspectRegisteredSources, readRegisteredArchive, MAX_AUDIT_ORIGINALS } from "./case-source-audit.js";
 import { buildGapReview, compareGapReviews, readGapReview } from "./case-gap-review.js";
+import { assessAdvance, prepareAdvance } from "./case-advance.js";
 import { usage } from "./cli-args.js";
 
 const gapFlags = ["expect-digest", "trusted-keys", "predecessor-archive", "supporting-document", "out"];
@@ -24,6 +25,7 @@ const commands = {
   restore: [2, 2, ["expect-digest"]],
   salvage: [1, 1, ["expect-digest", "out"]],
   gaps: [1, MAX_AUDIT_ORIGINALS + 1, gapFlags],
+  advance: [2, MAX_AUDIT_ORIGINALS + 2, [...gapFlags, "expect-other-digest", "from-head"]],
   recheck: [2, MAX_AUDIT_ORIGINALS + 2, [...gapFlags, "expect-other-digest"]],
   audit: [1, MAX_AUDIT_ORIGINALS + 1, ["expect-digest", "scan-revision", "predecessor-archive", "trusted-keys"]],
 };
@@ -40,22 +42,32 @@ export function runCase(command, args, options, loadTrust) {
   }
   const [dir, actor, issue, argument, reason] = args;
   const expected = options["expect-digest"];
-  if (["audit", "gaps", "recheck"].includes(command)) {
-    const compare = command === "recheck";
+  if (["audit", "gaps", "recheck", "advance"].includes(command)) {
+    const advance = command === "advance";
+    const compare = command === "recheck" || advance;
+    if (advance && !options["from-head"]) throw usage("Supply the independently retained baseline case head.");
     if (compare && !options["expect-other-digest"]) throw usage("Supply the independently retained packet digest.");
     const trust = loadTrust(options);
-    const inspected = inspectCaseSources(dir, args.slice(compare ? 2 : 1), expected, options["scan-revision"],
-      options["predecessor-archive"] ?? [], pinnedTrust(trust),
+    const journal = readRegisteredArchive(dir, expected, pinnedTrust(trust));
+    const baseline = advance ? prepareAdvance(journal, args[1], options["expect-other-digest"], options["from-head"]) : null;
+    const inspected = inspectRegisteredSources(journal, args.slice(compare ? 2 : 1), options["scan-revision"],
+      options["predecessor-archive"] ?? [],
       { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
     if (command === "audit") return inspected.report;
     const review = buildGapReview(inspected, options["supporting-document"] ?? []);
     const result = { review_digest: digest(review), review };
     if (compare) {
-      const prior = readGapReview(args[1], options["expect-other-digest"], review, inspected.observations);
       result.compared_review_digest = options["expect-other-digest"];
-      result.comparison = compareGapReviews(prior, review);
+      if (advance) {
+        result.advance = assessAdvance(inspected, review, baseline);
+      } else {
+        const prior = readGapReview(args[1], options["expect-other-digest"], review, inspected.observations);
+        result.comparison = compareGapReviews(prior, review);
+      }
     }
-    if (options.out) writeCaseArtifact(options.out, review);
+    const canPublish = !advance || result.advance.status === "verified_extension";
+    if (options.out && canPublish) writeCaseArtifact(options.out, review);
+    if (advance) result.packet_published = Boolean(options.out && canPublish);
     return result;
   }
   if (command === "open") {
