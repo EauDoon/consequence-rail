@@ -56,7 +56,9 @@ workstation. A recipient can verify the archived inventory against the original 
 Use `case gaps` to save a recipient's outstanding evidence requests, including the exact
 predecessor head or approval document digest. `case recheck` compares that pinned packet
 with a fresh verification and reports both recoveries and new deficits.
-[Operator workflow and migration](docs/operator-closeout.md).
+When a new archive head arrives, `case advance` checks that the earlier head is in its
+verified journal and traces every intervening scan, closure and approval change before
+publishing a new review packet. [Operator workflow and migration](docs/operator-closeout.md).
 
 ## Two invariants
 
