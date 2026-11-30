@@ -27,6 +27,24 @@ postcondition and closes the action with a signed technical outcome:
 
 Open [the architecture atlas](docs/architecture-atlas.html) from a downloaded source checkout in your browser. The single HTML file displays nine components and their directed connections offline. Follow the permit, recovery or settlement trace, inspect a component, or copy its view link. The component directory and connection list also work with JavaScript disabled. Source links resolve inside the checkout.
 
+## Reconcile a settlement handoff
+
+`node cmd/crctl.js bundle reconcile expected.json bundle1.json bundle2.json --trusted-keys keys.json`
+compares **independently retained expectations** with locally verified artifacts. Example manifest
+(replace the placeholder with the canonical action digest, not an action ID):
+
+```json
+{"format":"rail-closeout/v1","actions":[{"action_digest":"<43-character-base64url-digest>","allowed_outcomes":["settled"],"minimum_profile":"audit","require_enforced":true}]}
+```
+
+Include `compensated` in an action's allowed outcomes only if the handoff permits that result.
+Add `receipt_digest` to pin an exact signed receipt. The report distinguishes missing and unexpected
+actions, ambiguous receipts, repeated identical artifacts and complementary audit/receipt exports.
+It reports attention reasons even for an allowed outcome. Invalid artifacts appear by zero-based
+input index, not filename. Exit 1 means the collection did not reconcile; malformed manifests
+are errors. With no key file the CLI trusts **public demo keys only**. A match does not grant
+permission to act or prove completeness outside the supplied manifest.
+
 ## Two invariants
 
 1. **No verifiable recourse reservation, no enforced execution.**
