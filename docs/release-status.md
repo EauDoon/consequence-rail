@@ -1,6 +1,6 @@
 # Release status
 
-This checkout is the experimental v2.0.0 source release. It adds operator-controlled
+This checkout is the experimental v2.1.0 source release. It adds operator-controlled
 reconciliation, local exception review and case handoff to the existing synthetic rail.
 The implementation version is recorded in `package.json`.
 
