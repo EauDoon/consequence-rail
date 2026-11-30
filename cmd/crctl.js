@@ -23,6 +23,7 @@ import { parseChainCheckpoint, verifyBundleTimeline, verifyChainCheckpoint, veri
 
 import { assertArtifactDigest, readArtifactFile, serializeArtifact, writeExclusiveArtifactText as writeExclusiveText } from "../src/artifact-files.js";
 import { compareBundles, reviewBundle, receiptBundle, evidenceInventory, lifecycleTiming } from "../src/review.js";
+import { reconcileSettlementFiles } from "../src/reconciliation.js";
 import { verifyArtifactFiles, verifyRecoveryFiles } from "../src/batch.js";
 import { findExercises, scenarioCatalog } from "../src/scenarios.js";
 import { runScenarioMatrix, summarizeScenarioMatrix } from "../src/scenario-matrix.js";
@@ -56,6 +57,7 @@ Usage:
   crctl demo recovery-preflight [--fault <name>] [--json] [--out <file>]
   crctl bundle verify <file> [--expect-digest <digest>] [--expect-checkpoint <count>:<head>]
                        [--allow-receipt-profile] [--json]
+  crctl bundle reconcile <manifest> <file>... [--trusted-keys <file>] [--json]
   crctl bundle verify-many <file>... [--allow-receipt-profile] [--json]
   crctl bundle timeline <file> [--expect-checkpoint <count>:<head>] [--json]
   crctl bundle review <file> [--expect-checkpoint <count>:<head>] [--json|--markdown] [--out <new-report>]
@@ -516,6 +518,15 @@ async function main() {
       process.stdout.write(`${JSON.stringify({ valid: true, profile: "receipt", bundle_digest: digest(bundle), ...trust.profile, ...checkpointFields(checked), semantics: "not_checked_in_exported_profile" }, null, 2)}\n`);
       return;
     }
+    if (subcommand === "reconcile") {
+      assertFlags(options, new Set(["json", "trusted-keys"]));
+      if (!target || positional.length < 4) throw usage("Reconciliation requires a manifest and at least one artifact.");
+      const trust = loadTrust(options);
+      const result = reconcileSettlementFiles(readArtifactFile(target), positional.slice(3), settlementTrust(trust));
+      process.stdout.write(`${JSON.stringify({ ...result, ...trust.profile }, null, 2)}\n`);
+      if (!result.reconciled) process.exitCode = 1;
+      return;
+    }
     if (subcommand === "verify-many") {
       assertFlags(options, new Set(["json", "require-outcome", "trusted-keys", "allow-receipt-profile"]));
       const trust = loadTrust(options);
@@ -538,7 +549,7 @@ async function main() {
       return;
     }
     if (!["verify", "timeline", "review", "evidence", "timing"].includes(subcommand)) {
-      throw usage("Missing or unknown bundle command. Expected verify, verify-many, timeline, review, receipt, evidence, timing, or compare.");
+      throw usage("Missing or unknown bundle command. Expected verify, verify-many, reconcile, timeline, review, receipt, evidence, timing, or compare.");
     }
     if (!target) {
       throw usage(`Missing bundle file. Usage: crctl bundle ${subcommand} <file> [--json].`);
