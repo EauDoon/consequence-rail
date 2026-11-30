@@ -1,0 +1,79 @@
+import { readArtifactFile } from "./artifact-files.js";
+import { digest } from "./canonical.js";
+import { caseQueue, caseStatus, insist, receiptMemory, verifyObservations } from "./closeout-case.js";
+import { appendCase, exportCase, openCase, readCase, restoreCase } from "./case-journal.js";
+import { demoTrustConfig, parseTrustedKeys } from "./trust-config.js";
+import { usage } from "./cli-args.js";
+
+const commands = {
+  open: [4, 4, ["trusted-keys"]],
+  continue: [3, 3, ["expect-digest"]],
+  scan: [2, 66, ["expect-digest", "trusted-keys"]],
+  assign: [4, 4, ["expect-digest"]],
+  propose: [5, 5, ["expect-digest"]],
+  decide: [5, 5, ["expect-digest"]],
+  close: [3, 3, ["expect-digest"]],
+  reopen: [3, 3, ["expect-digest"]],
+  queue: [1, 1, ["expect-digest"]],
+  status: [1, 1, ["expect-digest"]],
+  history: [1, 1, ["expect-digest"]],
+  export: [1, 1, ["expect-digest", "out"]],
+  restore: [2, 2, ["expect-digest"]],
+};
+function pinnedTrust(trust) {
+  return { ...trust.profile, trust_config_digest: trust.profile.trust_config_digest ??
+    parseTrustedKeys(demoTrustConfig()).trust_config_digest };
+}
+
+export function runCase(command, args, options, loadTrust) {
+  if (!Object.hasOwn(commands, command)) throw usage("Unknown case command.");
+  const [min, max, allowed] = commands[command];
+  if (args.length < min || args.length > max || Object.keys(options).some(k => k !== "json" && !allowed.includes(k))) {
+    throw usage("Invalid arguments for case " + command + ".");
+  }
+  const [dir, actor, issue, argument, reason] = args;
+  const expected = options["expect-digest"];
+  if (command === "open") {
+    const [, case_id, manifestFile, registrar] = args;
+    const manifest = readArtifactFile(manifestFile);
+    return caseStatus(openCase(dir, registrar, { case_id, manifest, trust: pinnedTrust(loadTrust(options)) }));
+  }
+  if (command === "restore") {
+    return caseStatus(restoreCase(dir, readArtifactFile(args[1]), expected));
+  }
+  if (command === "continue") {
+    insist(expected, "Continuing requires the predecessor case head.", "CASE_HEAD_MISMATCH");
+    const { state: prior } = readCase(args[1], expected);
+    return caseStatus(openCase(dir, args[2], { case_id: prior.case_id, manifest: prior.manifest,
+      trust: prior.trust, predecessor_head: prior.head, prior_receipts: receiptMemory(prior) }));
+  }
+  const journal = readCase(dir, expected), { state } = journal;
+  switch (command) {
+    case "status": return caseStatus(state);
+    case "queue": return caseQueue(state);
+    case "history": return { ...caseStatus(state), events: journal.events };
+    case "export":
+      if (!options.out) throw usage("Case export requires --out.");
+      exportCase(journal, options.out);
+      return caseStatus(state);
+  }
+  insist(expected === state.head, "A matching --expect-digest is required for case changes.", "CASE_HEAD_MISMATCH");
+  let data;
+  switch (command) {
+    case "scan": {
+      const trust = loadTrust(options), profile = pinnedTrust(trust);
+      insist(digest(profile) === digest(state.trust), "Supply the case's registered trust policy.", "CASE_TRUST_MISMATCH");
+      data = { trust: profile, observations: verifyObservations(args.slice(2), {
+        trustedKeys: trust.rail, trustedConnectorKeys: trust.connector }) };
+      break;
+    }
+    case "assign": data = { issue, owner: argument }; break;
+    case "propose": data = { issue, evidence_digest: digest(readArtifactFile(argument)), reason }; break;
+    case "decide": data = { issue, decision: argument, reason }; break;
+    case "close":
+    case "reopen": data = { reason: args[2] }; break;
+    default: throw usage("Unsupported case operation.");
+  }
+  appendCase(dir, journal, expected, command, actor, data);
+  return command === "scan" ? caseQueue(state) : caseStatus(state);
+}
