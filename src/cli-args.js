@@ -10,6 +10,7 @@ export const VALUE_FLAGS = Object.freeze({
   "--at": "at",
   "--scan-revision": "scan-revision",
   "--predecessor-archive": "predecessor-archive",
+  "--supporting-document": "supporting-document",
   "--expect-digest": "expect-digest",
   "--expect-other-digest": "expect-other-digest",
   "--require-outcome": "require-outcome",
@@ -45,11 +46,12 @@ export function parseCliArgs(args) {
   const positional = [];
   const options = {};
   const setValue = (flag, name, value) => {
-    if (name === "predecessor-archive") {
-      const archives = options[name] ?? [];
-      if (archives.length >= 16) throw usage("Supply at most 16 predecessor archives.");
-      archives.push(value);
-      options[name] = archives;
+    if (name === "predecessor-archive" || name === "supporting-document") {
+      const files = options[name] ?? [];
+      const limit = name === "predecessor-archive" ? 16 : 256;
+      if (files.length >= limit) throw usage("Too many values for --" + name + " (maximum " + limit + ").");
+      files.push(value);
+      options[name] = files;
       return;
     }
     if (Object.hasOwn(options, name)) {

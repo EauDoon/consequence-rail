@@ -123,10 +123,12 @@ export function appendCase(dir, journal, expected, type, actor, data) {
   return state;
 }
 
-export function exportCase(journal, target) {
+export function writeCaseArtifact(target, value) {
   guardDestination(target);
-  const data = archive(journal.events, journal.state);
-  writeExclusiveArtifactText(target, serializeArtifact(data));
+  writeExclusiveArtifactText(target, serializeArtifact(value));
+}
+export function exportCase(journal, target) {
+  writeCaseArtifact(target, archive(journal.events, journal.state));
 }
 export function restoreCase(dir, input, expected) {
   const journal = pinnedArchive(input, expected);

@@ -81,6 +81,11 @@ Usage:
   crctl case export <dir> --out <archive.json> [--expect-digest <head>]
   crctl case audit <archive.json> [original...] --expect-digest <case-head> [--trusted-keys <file>]
                    [--scan-revision <n>] [--predecessor-archive <file> ...]
+  crctl case gaps <archive> [original...] --expect-digest <case-head> [--out <new-packet>]
+  crctl case recheck <archive> <prior-packet> [original...] --expect-digest <case-head>
+                     --expect-other-digest <packet-digest> [--out <new-packet>]
+    Both accept --trusted-keys <file>, repeated --predecessor-archive <file> and
+    repeated --supporting-document <file> for evidence linked to current approvals.
   crctl case salvage <old-dir> --expect-digest <case-head> --out <external-archive.json>
   crctl case restore <new-dir> <archive.json> --expect-digest <head>
   crctl case continue <new-dir> <prior-dir> <actor> --expect-digest <head>
@@ -354,6 +359,7 @@ async function main() {
   if (command === "case") {
     const result = runCase(subcommand, positional.slice(2), options, loadTrust);
     if (subcommand === "audit" && !result.verified_current_scope) process.exitCode = 1;
+    if (["gaps", "recheck"].includes(subcommand) && !result.review.closeout_verified) process.exitCode = 1;
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
     return;
   }
