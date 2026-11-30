@@ -45,6 +45,14 @@ input index, not filename. Exit 1 means the collection did not reconcile; malfor
 are errors. With no key file the CLI trusts **public demo keys only**. A match does not grant
 permission to act or prove completeness outside the supplied manifest.
 
+### Keep an operator case open through handoff
+
+Use `crctl case open` to register the expected manifest and verification policy. Scan local
+settlement bundles, assign each exception, and record an independent review of the owner's
+supporting evidence. A matching inventory and completed reviews allow the operator to close
+the case. Share an archive with its independently retained case head to resume on another
+workstation. [Operator workflow and migration](docs/operator-closeout.md).
+
 ## Two invariants
 
 1. **No verifiable recourse reservation, no enforced execution.**
@@ -686,7 +694,7 @@ Read:
 
 ## Project status
 
-This checkout contains the experimental v0.4.0 source release. It is a
+This checkout contains the experimental v2.0.0 source release. It is a
 reference implementation, not a production deployment or hosted service.
 The public release status and maintenance boundaries are recorded in
 [`docs/release-status.md`](docs/release-status.md).

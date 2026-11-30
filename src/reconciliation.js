@@ -4,11 +4,11 @@ import { RailError } from "./errors.js";
 import { verifyArtifactFiles, MAX_BATCH_FILES } from "./batch.js";
 
 const outcomes = ["settled", "compensated", "disputed"];
-function isDigest(value) {
+export function isDigest(value) {
   return typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value) &&
     Buffer.from(value, "base64url").toString("base64url") === value;
 }
-function expectedActions(input) {
+export function expectedActions(input) {
   const source = deepClone(input);
   const invalid = () => new RailError("MANIFEST_INVALID", "Expected a v1 manifest with 1 to 64 unique, bounded action expectations.");
   if (!source || source.format !== "rail-closeout/v1" || Object.keys(source).length !== 2 ||
@@ -33,8 +33,13 @@ export function reconcileSettlementFiles(manifest, paths, options = {}) {
   const expected = expectedActions(manifest);
   const batch = verifyArtifactFiles(paths, { trustedKeys: options.trustedKeys,
     trustedConnectorKeys: options.trustedConnectorKeys, allowReceiptProfile: true });
+  return reconcileObservations(expected, batch.results);
+}
+
+/** Compare expected actions with already verified rows. Used by the local case journal during replay. */
+export function reconcileObservations(expected, results) {
   const byAction = new Map(), invalid_inputs = [];
-  for (const [index, row] of batch.results.entries()) {
+  for (const [index, row] of results.entries()) {
     if (!row.valid) { invalid_inputs.push({ index, code: row.code }); continue; }
     if (!byAction.has(row.action_digest)) byAction.set(row.action_digest, []);
     byAction.get(row.action_digest).push(row);
@@ -63,6 +68,6 @@ export function reconcileSettlementFiles(manifest, paths, options = {}) {
   const unexpected_actions = distinct([...byAction.keys()].filter(key => !expectedIds.has(key)));
   return { format: "rail-closeout-report/v1", manifest_digest: digest(expected),
     reconciled: actions.every(row => row.matched) && !invalid_inputs.length && !unexpected_actions.length,
-    actions, unexpected_actions, invalid_inputs, verified_input_count: batch.passed,
+    actions, unexpected_actions, invalid_inputs, verified_input_count: results.filter(row => row.valid).length,
     scope: "Checks only the supplied expectations and artifacts. No settlement authority, remedy execution, or completeness beyond the manifest." };
 }
