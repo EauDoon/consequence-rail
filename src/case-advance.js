@@ -1,9 +1,10 @@
 import { digest } from "./canonical.js";
 import { applyRecord, freshState, insist } from "./closeout-case.js";
-import { buildGapReview, readGapReview } from "./case-gap-review.js";
+import { readArtifactFile } from "./artifact-files.js";
+import { buildGapReview, validateGapReview } from "./case-gap-review.js";
 import { inspectVerifiedJournal } from "./case-source-audit.js";
 
-function prefixOf(journal, head) {
+export function prefixOf(journal, head) {
   const index = journal.events.findIndex(record => record.hash === head);
   insist(index >= 0 && index < journal.events.length - 1,
     "The supplied baseline must be a strict earlier revision in this same journal.", "CASE_NOT_DESCENDANT");
@@ -118,12 +119,34 @@ function approvalChanges(before, after) {
 
 /** Verify a proper same-series extension. The prior packet is reassessed against its own prefix. */
 export function prepareAdvance(journal, packetFile, packetPin, baselineHead) {
-  const prefix = prefixOf(journal, baselineHead);
+  return baselineFromReview(prefixOf(journal, baselineHead), readArtifactFile(packetFile), packetPin);
+}
+
+export function baselineFromReview(prefix, packet, packetPin) {
   // No old input is assumed available. Replay supplies immutable policy and
   // inventory for validating the retained baseline packet's observation claims.
   const baseline = inspectVerifiedJournal(prefix, [], undefined, [], {});
-  const baselineReview = readGapReview(packetFile, packetPin, buildGapReview(baseline, []), baseline.observations);
+  const baselineReview = validateGapReview(packet, packetPin, buildGapReview(baseline, []), baseline.observations);
   return { prefix, baselineReview, before: inventory(baseline.observations, baselineReview.gaps) };
+}
+
+// The event that removes a decision can differ from the event that later replaces it.
+function approvalWithdrawals(journal, firstRevision) {
+  const state = freshState(), decisions = new Map(), removed = [];
+  for (const record of journal.events) {
+    const { event, hash } = record;
+    applyRecord(state, record);
+    for (const [issue, prior] of decisions) {
+      if (state.issues.get(issue)?.status === "approved") continue;
+      if (event.revision > firstRevision) removed.push({ revision: event.revision, event_hash: hash,
+        details: { issue_id: issue, decision_hash: prior.hash, evidence_digest: prior.evidence } });
+      decisions.delete(issue);
+    }
+    if (event.type === "decide" && event.data.decision === "approve") {
+      decisions.set(event.data.issue, { hash, evidence: state.issues.get(event.data.issue).proposal.evidence_digest });
+    }
+  }
+  return removed;
 }
 
 export function assessAdvance(inspected, review, { prefix, baselineReview, before }) {
@@ -132,8 +155,9 @@ export function assessAdvance(inspected, review, { prefix, baselineReview, befor
   const suffix = journal.events.slice(prefix.events.length);
   const scans = scanChanges(before, suffix);
   const approvals = approvalChanges(activeApprovals(prefix, baselineReview), activeApprovals(journal, review));
+  const removedApprovals = approvalWithdrawals(journal, prefix.state.revision);
   const withdrawn = scans.some(scan => scan.withdrawn.length || scan.metadata_changes.length || scan.invalid_changes.some(row => row.change === "withdrawn")) ||
-    approvals.some(row => ["withdrawn_approval", "replaced_approval"].includes(row.change));
+    removedApprovals.length > 0;
   const status = !review.closeout_verified ? "candidate_not_verified" : withdrawn ? "scope_review_required" : "verified_extension";
   return { format: "rail-case-advance/v1", status, scope_review_required: withdrawn,
     baseline_head: prefix.state.head, candidate_head: journal.state.head,
@@ -145,7 +169,7 @@ export function assessAdvance(inspected, review, { prefix, baselineReview, befor
       ...(event.data.issue ? { issue_id: event.data.issue } : {}),
       ...(event.type === "decide" ? { decision: event.data.decision } : {}) })),
     inventory: compareInventory(before.valid, after.valid), invalid_inventory: compareInvalid(before.invalid, after.invalid),
-    scan_transitions: scans, approval_changes: approvals,
+    scan_transitions: scans, approval_changes: approvals, approval_withdrawals: removedApprovals,
     limits: ["Ancestry covers the supplied branch only. Other valid descendants can exist.",
       "The baseline evidence counts come from the independently pinned prior packet. Current originals receive fresh verification.",
       "Inventory rows compare the two endpoint scans. Scan transitions also record intermediate withdrawals, including later restorations.",

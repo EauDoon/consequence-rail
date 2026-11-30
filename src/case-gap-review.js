@@ -100,6 +100,10 @@ export function buildGapReview({ report, state }, documents) {
  * A previous snapshot contributes comparison data only. Current proof is rebuilt from originals. */
 export function readGapReview(path, expected, current, observations) {
   const prior = readArtifactFile(path);
+  return validateGapReview(prior, expected, current, observations);
+}
+
+export function validateGapReview(prior, expected, current, observations) {
   assertArtifactDigest(prior, expected);
   const closedFields = ["format", "case_id", "case_head", "scan_revision", "trust", "phase", "source_verified",
     "support_verified", "closeout_verified", "status", "scope", "approvals", "gaps"];
