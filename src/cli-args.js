@@ -13,6 +13,8 @@ export const VALUE_FLAGS = Object.freeze({
   "--supporting-document": "supporting-document",
   "--expect-digest": "expect-digest",
   "--from-head": "from-head",
+  "--owner-record": "owner-record",
+  "--expect-owner-digest": "expect-owner-digest",
   "--expect-other-digest": "expect-other-digest",
   "--require-outcome": "require-outcome",
   "--trusted-keys": "trusted-keys",
@@ -30,7 +32,7 @@ export const BOOL_FLAGS = Object.freeze({
 
 // An unpadded base64url SHA-256 digest starts with "-" about 1 time in 64.
 // No flag name has this shape, so a digest pin may begin with a dash.
-const DIGEST_PIN_FLAGS = new Set(["--expect-digest", "--expect-other-digest", "--from-head"]);
+const DIGEST_PIN_FLAGS = new Set(["--expect-digest", "--expect-other-digest", "--from-head", "--expect-owner-digest"]);
 const DIGEST_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 export function usage(message) {

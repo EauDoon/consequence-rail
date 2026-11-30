@@ -6,9 +6,12 @@ import { demoTrustConfig, parseTrustedKeys } from "./trust-config.js";
 import { inspectRegisteredSources, readRegisteredArchive, MAX_AUDIT_ORIGINALS } from "./case-source-audit.js";
 import { buildGapReview, compareGapReviews, readGapReview } from "./case-gap-review.js";
 import { assessAdvance, prepareAdvance } from "./case-advance.js";
+import { adoptionScope, issueAdoption, prepareFollowup, readOwnerRecord } from "./case-adoption.js";
 import { usage } from "./cli-args.js";
 
 const gapFlags = ["expect-digest", "trusted-keys", "predecessor-archive", "supporting-document", "out"];
+const transitionFlags = [...gapFlags, "expect-other-digest", "from-head"];
+const ownerFlags = [...transitionFlags, "owner-record", "expect-owner-digest"];
 const commands = {
   open: [4, 4, ["trusted-keys"]],
   continue: [3, 3, ["expect-digest"]],
@@ -25,13 +28,69 @@ const commands = {
   restore: [2, 2, ["expect-digest"]],
   salvage: [1, 1, ["expect-digest", "out"]],
   gaps: [1, MAX_AUDIT_ORIGINALS + 1, gapFlags],
-  advance: [2, MAX_AUDIT_ORIGINALS + 2, [...gapFlags, "expect-other-digest", "from-head"]],
+  advance: [2, MAX_AUDIT_ORIGINALS + 2, transitionFlags],
+  adopt: [2, MAX_AUDIT_ORIGINALS + 2, ownerFlags],
+  followup: [2, MAX_AUDIT_ORIGINALS + 2, ownerFlags],
   recheck: [2, MAX_AUDIT_ORIGINALS + 2, [...gapFlags, "expect-other-digest"]],
   audit: [1, MAX_AUDIT_ORIGINALS + 1, ["expect-digest", "scan-revision", "predecessor-archive", "trusted-keys"]],
 };
 function pinnedTrust(trust) {
   return { ...trust.profile, trust_config_digest: trust.profile.trust_config_digest ??
     parseTrustedKeys(demoTrustConfig()).trust_config_digest };
+}
+
+function reviewCase(command, args, options, loadTrust) {
+  const dir = args[0], expected = options["expect-digest"];
+  const ownerAction = command === "adopt" || command === "followup";
+  const advance = command === "advance" || ownerAction;
+  const compare = command === "recheck" || advance;
+  if (advance && !options["from-head"]) throw usage("Supply the independently retained baseline case head.");
+  if (compare && !options["expect-other-digest"]) throw usage("Supply the independently retained packet digest.");
+  const trust = loadTrust(options);
+  const journal = readRegisteredArchive(dir, expected, pinnedTrust(trust));
+  let record, baseline;
+  if (ownerAction) {
+    if (!options["owner-record"] || !options["expect-owner-digest"]) throw usage("Supply the owner record and its independent digest.");
+    record = readOwnerRecord(options["owner-record"], options["expect-owner-digest"]);
+  }
+  if (command === "followup") {
+    baseline = prepareFollowup(journal, args[1], options["expect-other-digest"], options["from-head"], record, options["expect-owner-digest"]);
+  } else if (advance) {
+    baseline = prepareAdvance(journal, args[1], options["expect-other-digest"], options["from-head"]);
+  }
+  const inspected = inspectRegisteredSources(journal, args.slice(compare ? 2 : 1), options["scan-revision"],
+    options["predecessor-archive"] ?? [],
+    { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
+  if (command === "audit") return inspected.report;
+  const review = buildGapReview(inspected, options["supporting-document"] ?? []);
+  const result = { review_digest: digest(review), review };
+  if (command === "recheck") {
+    const prior = readGapReview(args[1], options["expect-other-digest"], review, inspected.observations);
+    result.compared_review_digest = options["expect-other-digest"];
+    result.comparison = compareGapReviews(prior, review);
+  }
+  if (advance) {
+    result.compared_review_digest = digest(baseline.baselineReview);
+    result.advance = assessAdvance(inspected, review, baseline);
+    if (command === "followup") result.prior_adoption = {
+      receipt_digest: options["expect-other-digest"], owner_record_digest: options["expect-owner-digest"],
+      adopted_head: options["from-head"] };
+    if (result.advance.status === "scope_review_required") {
+      result.adoption_scope = adoptionScope(result.advance, result.compared_review_digest, result.review_digest);
+      result.scope_digest = digest(result.adoption_scope);
+    }
+  }
+  if (command === "adopt") {
+    Object.assign(result, issueAdoption(result.advance, result.adoption_scope, baseline.baselineReview,
+      review, record, options["expect-owner-digest"]));
+    if (options.out && result.receipt) writeCaseArtifact(options.out, result.receipt);
+    result.receipt_published = Boolean(options.out && result.receipt);
+    return result;
+  }
+  const canPublish = !advance || result.advance.status === "verified_extension";
+  if (options.out && canPublish) writeCaseArtifact(options.out, review);
+  if (advance) result.packet_published = Boolean(options.out && canPublish);
+  return result;
 }
 
 export function runCase(command, args, options, loadTrust) {
@@ -42,33 +101,8 @@ export function runCase(command, args, options, loadTrust) {
   }
   const [dir, actor, issue, argument, reason] = args;
   const expected = options["expect-digest"];
-  if (["audit", "gaps", "recheck", "advance"].includes(command)) {
-    const advance = command === "advance";
-    const compare = command === "recheck" || advance;
-    if (advance && !options["from-head"]) throw usage("Supply the independently retained baseline case head.");
-    if (compare && !options["expect-other-digest"]) throw usage("Supply the independently retained packet digest.");
-    const trust = loadTrust(options);
-    const journal = readRegisteredArchive(dir, expected, pinnedTrust(trust));
-    const baseline = advance ? prepareAdvance(journal, args[1], options["expect-other-digest"], options["from-head"]) : null;
-    const inspected = inspectRegisteredSources(journal, args.slice(compare ? 2 : 1), options["scan-revision"],
-      options["predecessor-archive"] ?? [],
-      { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
-    if (command === "audit") return inspected.report;
-    const review = buildGapReview(inspected, options["supporting-document"] ?? []);
-    const result = { review_digest: digest(review), review };
-    if (compare) {
-      result.compared_review_digest = options["expect-other-digest"];
-      if (advance) {
-        result.advance = assessAdvance(inspected, review, baseline);
-      } else {
-        const prior = readGapReview(args[1], options["expect-other-digest"], review, inspected.observations);
-        result.comparison = compareGapReviews(prior, review);
-      }
-    }
-    const canPublish = !advance || result.advance.status === "verified_extension";
-    if (options.out && canPublish) writeCaseArtifact(options.out, review);
-    if (advance) result.packet_published = Boolean(options.out && canPublish);
-    return result;
+  if (["audit", "gaps", "recheck", "advance", "adopt", "followup"].includes(command)) {
+    return reviewCase(command, args, options, loadTrust);
   }
   if (command === "open") {
     const [, case_id, manifestFile, registrar] = args;

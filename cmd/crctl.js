@@ -87,7 +87,13 @@ Usage:
   crctl case advance <later-archive> <prior-packet> [original...] --from-head <prior-case-head>
                      --expect-digest <later-case-head> --expect-other-digest <prior-packet-digest>
                      [--out <new-packet>]
-    Gaps, recheck and advance accept --trusted-keys <file>, repeated --predecessor-archive <file> and
+  crctl case adopt <archive> <prior-packet> [original...] --from-head <prior-head>
+                   --expect-digest <candidate-head> --expect-other-digest <prior-packet-digest>
+                   --owner-record <decision.json> --expect-owner-digest <decision-digest> [--out <new-receipt>]
+  crctl case followup <later-archive> <adoption-receipt> [original...] --from-head <adopted-head>
+                      --expect-digest <later-head> --expect-other-digest <receipt-digest>
+                      --owner-record <decision.json> --expect-owner-digest <decision-digest> [--out <new-packet>]
+    These evidence review commands accept --trusted-keys <file>, repeated --predecessor-archive <file> and
     repeated --supporting-document <file> for evidence linked to current approvals.
   crctl case salvage <old-dir> --expect-digest <case-head> --out <external-archive.json>
   crctl case restore <new-dir> <archive.json> --expect-digest <head>
@@ -362,7 +368,8 @@ async function main() {
   if (command === "case") {
     const result = runCase(subcommand, positional.slice(2), options, loadTrust);
     if (subcommand === "audit" && !result.verified_current_scope) process.exitCode = 1;
-    if (subcommand === "advance" && result.advance.status !== "verified_extension") process.exitCode = 1;
+    if (["advance", "followup"].includes(subcommand) && result.advance.status !== "verified_extension") process.exitCode = 1;
+    if (subcommand === "adopt" && result.adoption_status !== "adopted") process.exitCode = 1;
     if (["gaps", "recheck"].includes(subcommand) && !result.review.closeout_verified) process.exitCode = 1;
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
     return;
