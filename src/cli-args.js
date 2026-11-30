@@ -8,6 +8,8 @@ export const VALUE_FLAGS = Object.freeze({
   "--assurance": "assurance",
   "--out": "out",
   "--at": "at",
+  "--scan-revision": "scan-revision",
+  "--predecessor-archive": "predecessor-archive",
   "--expect-digest": "expect-digest",
   "--expect-other-digest": "expect-other-digest",
   "--require-outcome": "require-outcome",
@@ -43,6 +45,13 @@ export function parseCliArgs(args) {
   const positional = [];
   const options = {};
   const setValue = (flag, name, value) => {
+    if (name === "predecessor-archive") {
+      const archives = options[name] ?? [];
+      if (archives.length >= 16) throw usage("Supply at most 16 predecessor archives.");
+      archives.push(value);
+      options[name] = archives;
+      return;
+    }
     if (Object.hasOwn(options, name)) {
       throw usage(`Flag ${flag} was supplied more than once.`);
     }
