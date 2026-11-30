@@ -53,6 +53,9 @@ supporting evidence. A matching inventory and completed reviews allow the operat
 the case. Share an archive with its independently retained case head to resume on another
 workstation. A recipient can verify the archived inventory against the original files with
 `crctl case audit handoff.json bundle.json --expect-digest HEAD`.
+Use `case gaps` to save a recipient's outstanding evidence requests, including the exact
+predecessor head or approval document digest. `case recheck` compares that pinned packet
+with a fresh verification and reports both recoveries and new deficits.
 [Operator workflow and migration](docs/operator-closeout.md).
 
 ## Two invariants

@@ -68,6 +68,30 @@ node cmd/crctl.js case audit successor.json current.json earlier.json --expect-d
 
 Each predecessor must match the head, registration, trust and receipt inventory recorded by its child. A matching signed projection can establish `receipt_verified`. Full `verified` coverage additionally requires an exact original from its source scan. If the archive containing that scan is unavailable, the result reports that limitation. An original used for a historical receipt can also satisfy the current scan when its digest matches. A scan accepts up to 64 files. The source audit accepts up to 192 file arguments and 16 explicitly named predecessor archives. Reports omit file paths and raw contents. Operator supporting documents and identities stay outside this check.
 
+## Give a recipient a closeout gap packet
+
+Start with the archive and the head you kept independently. Supply the original settlement bundles, the existing case trust policy and any available predecessor archives as for `case audit`. Use `--supporting-document` for an original JSON document referenced by an active approved disposition. One document may support multiple approvals with the same digest.
+
+```sh
+node cmd/crctl.js case gaps handoff.json refund.json --expect-digest HEAD --supporting-document ticket.json --out gaps.json
+```
+
+Stdout includes the packet and its canonical `review_digest`. The new file contains the packet itself. Keep the digest separately from the file. An incomplete review still writes the requested packet and exits 1. A pin, argument or output error writes no packet. Output files use the same exclusive publication and external-directory checks as case archives. Packets contain digests, counts and issue identifiers. File paths, raw settlement data, supporting-document text and operator rationales are omitted.
+
+**Read the requests.** A missing bundle names its exact digest and outstanding copy count. Unavailable ancestry identifies the next predecessor head and the affected receipt commitments. Supply that archive with `--predecessor-archive` and rerun. When the source scan is known, a missing origin lists the acceptable original bundle digests. A receipt projection may carry the same receipt while failing to match that original. Invalid inputs from the recorded scan, an outdated or absent scan, unresolved policy defects and pending human reviews appear separately. Supplying extra files cannot resolve an operator decision. A missing approval document names the evidence digest recorded in the current disposition.
+
+**Verify a repair.** Rerun against the same case head. Supply the full current evidence set, including everything that still counts from the first review. Supply the saved packet's separate digest with `--expect-other-digest`.
+
+```sh
+node cmd/crctl.js case recheck handoff.json gaps.json refund.json refund.json --expect-digest HEAD --expect-other-digest PACKET_DIGEST --predecessor-archive parent.json --supporting-document ticket.json --out checked.json
+```
+
+Each run independently verifies the current evidence. The prior packet supplies the comparison baseline. The comparison names gaps that cleared, improved, stayed unchanged, worsened or appeared. For a repeated bundle it includes the old and new copy deficits. Adding a predecessor can reveal a previously unknown original, and losing a previously verified file can introduce a new gap in the same run. Both changes remain visible. A packet from a different head, scan or trust policy fails the comparison. After changing a case, start a fresh packet with its independently retained new head.
+
+**Interpret the result.** `closed_handoff_verified` requires a case already recorded as closed, verified sources for its current scan and retained receipt commitments, and matching canonical contents for every active approved disposition's supporting document. `ready_for_operator_close` identifies an open case whose policy and evidence permit a human closeout decision. An unresolved policy issue or missing evidence keeps the handoff incomplete. Only `closed_handoff_verified` exits 0. These commands inspect the archived state and never change a case.
+
+The packet lists earlier scan revisions containing unverified inputs. It excludes earlier inventories, rejected or superseded proposals, and the truth of evidence assertions. A hash can demonstrate that supplied document contents match what was referenced. Independent evidence remains necessary to establish who reviewed those contents or whether a decision was justified.
+
 ## Recover a 2.0.0 journal with an accidental nested export
 
 Version 2.1.0 refuses to create an export, new case, restore or linked successor inside a journal. In 2.0.0 a nested output could succeed and make subsequent case reads fail with `CASE_INTEGRITY`. To recover a previously affected directory, use the independently recorded head and a destination outside the original case.
