@@ -1,6 +1,7 @@
 // Argument parsing for cmd/crctl.js. It lives here, not in the command file,
 // because crctl runs main() on import and so cannot be unit-tested in place.
 
+import { MAX_AUDIT_ORIGINALS } from "./case-source-audit.js";
 import { RailError } from "./errors.js";
 
 export const VALUE_FLAGS = Object.freeze({
@@ -13,6 +14,9 @@ export const VALUE_FLAGS = Object.freeze({
   "--supporting-document": "supporting-document",
   "--expect-digest": "expect-digest",
   "--from-head": "from-head",
+  "--link": "link",
+  "--prior-original": "prior-original",
+  "--prior-support": "prior-support",
   "--chain-receipt": "chain-receipt",
   "--chain-decision": "chain-decision",
   "--owner-record": "owner-record",
@@ -50,6 +54,7 @@ function acceptsNextValue(flag, value) {
 export const MAX_ADOPTION_LINKS = 16;
 const repeatLimits = new Map([
   ["chain-receipt", MAX_ADOPTION_LINKS], ["chain-decision", MAX_ADOPTION_LINKS],
+  ["prior-original", MAX_AUDIT_ORIGINALS], ["prior-support", 256],
   ["predecessor-archive", 16], ["supporting-document", 256],
 ]);
 

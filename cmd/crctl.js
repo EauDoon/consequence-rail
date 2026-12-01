@@ -98,6 +98,10 @@ Usage:
                      --chain-receipt <receipt> --chain-decision <decision> ... [--out <new-packet>]
   crctl case extend-adoption <later-archive> <lineage-index> [original...] (same pins and chain files)
                      --owner-record <fresh-decision> --expect-owner-digest <fresh-decision-digest> [--out <new-receipt>]
+  crctl case recover-adoption <archive> <lineage-index> [adopted-original...] --link <1-based-index>
+                     --from-head <first-head> --expect-digest <archive-head> --expect-other-digest <index-digest>
+                     --owner-record <original-decision> [--prior-original <file> ...] [--prior-support <file> ...]
+                     [--supporting-document <adopted-support> ...] [--out <recovered-receipt>]
     These evidence review commands accept --trusted-keys <file>, repeated --predecessor-archive <file> and
     repeated --supporting-document <file> for evidence linked to current approvals.
   crctl case salvage <old-dir> --expect-digest <case-head> --out <external-archive.json>
@@ -372,6 +376,7 @@ async function main() {
 
   if (command === "case") {
     const result = runCase(subcommand, positional.slice(2), options, loadTrust);
+    if (subcommand === "recover-adoption" && result.recovery_status !== "recovered") process.exitCode = 1;
     if (subcommand === "audit" && !result.verified_current_scope) process.exitCode = 1;
     if (["advance", "followup", "lineage"].includes(subcommand) && result.advance.status !== "verified_extension") process.exitCode = 1;
     if (["adopt", "extend-adoption"].includes(subcommand) && result.adoption_status !== "adopted") process.exitCode = 1;

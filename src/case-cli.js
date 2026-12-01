@@ -7,6 +7,7 @@ import { inspectRegisteredSources, readRegisteredArchive, MAX_AUDIT_ORIGINALS } 
 import { buildGapReview, compareGapReviews, readGapReview } from "./case-gap-review.js";
 import { assessAdvance, prepareAdvance } from "./case-advance.js";
 import { adoptionScope, appendAdoption, issueAdoption, prepareFollowup, readOwnerRecord, replayLineage } from "./case-adoption.js";
+import { recoverAdoption } from "./case-adoption-recovery.js";
 import { usage } from "./cli-args.js";
 
 const gapFlags = ["expect-digest", "trusted-keys", "predecessor-archive", "supporting-document", "out"];
@@ -31,6 +32,7 @@ const commands = {
   gaps: [1, MAX_AUDIT_ORIGINALS + 1, gapFlags],
   advance: [2, MAX_AUDIT_ORIGINALS + 2, transitionFlags],
   adopt: [2, MAX_AUDIT_ORIGINALS + 2, ownerFlags],
+  "recover-adoption": [2, MAX_AUDIT_ORIGINALS + 2, [...transitionFlags, "link", "prior-original", "prior-support", "owner-record"]],
   lineage: [2, MAX_AUDIT_ORIGINALS + 2, lineageFlags],
   "extend-adoption": [2, MAX_AUDIT_ORIGINALS + 2, [...lineageFlags, "owner-record", "expect-owner-digest"]],
   followup: [2, MAX_AUDIT_ORIGINALS + 2, ownerFlags],
@@ -53,6 +55,13 @@ function reviewCase(command, args, options, loadTrust) {
   if (compare && !options["expect-other-digest"]) throw usage("Supply the independently retained packet digest.");
   const trust = loadTrust(options);
   const journal = readRegisteredArchive(dir, expected, pinnedTrust(trust));
+  if (command === "recover-adoption") {
+    const recovered = recoverAdoption(journal, args[1], args.slice(2), options,
+      { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
+    if (options.out && recovered.receipt) writeCaseArtifact(options.out, recovered.receipt);
+    recovered.receipt_published = Boolean(options.out && recovered.receipt);
+    return recovered;
+  }
   let record, baseline, lineage;
   if (ownerAction) {
     if (!options["owner-record"] || !options["expect-owner-digest"]) throw usage("Supply the owner record and its independent digest.");
@@ -115,7 +124,7 @@ export function runCase(command, args, options, loadTrust) {
   }
   const [dir, actor, issue, argument, reason] = args;
   const expected = options["expect-digest"];
-  if (["audit", "gaps", "recheck", "advance", "adopt", "followup", "lineage", "extend-adoption"].includes(command)) {
+  if (["audit", "gaps", "recheck", "advance", "adopt", "followup", "lineage", "extend-adoption", "recover-adoption"].includes(command)) {
     return reviewCase(command, args, options, loadTrust);
   }
   if (command === "open") {

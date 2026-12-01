@@ -108,18 +108,26 @@ export function appendAdoption(lineage, issued) {
     receipt_digest: issued.receipt_digest, owner_record_digest: issued.receipt.owner_record_digest }] };
 }
 
-export function replayLineage(journal, indexFile, indexPin, firstHead, receipts = [], decisions = []) {
+export function readAdoptionIndex(indexFile, indexPin, firstHead) {
   const lineage = readArtifactFile(indexFile);
   assertArtifactDigest(lineage, indexPin);
   insist(fields(lineage, ["format", "first_head", "links"]) && lineage.format === lineageFormat &&
     lineage.first_head === firstHead && isDigest(firstHead) && Array.isArray(lineage.links) &&
-    lineage.links.length > 0 && lineage.links.length <= MAX_ADOPTION_LINKS &&
-    lineage.links.length === receipts.length && receipts.length === decisions.length,
-  "Supply the anchored lineage and one receipt and decision per link in order.", "ADOPTION_LINEAGE_INVALID");
-  let previous = { head: firstHead }, baseline;
-  for (const [i, link] of lineage.links.entries()) {
+    lineage.links.length > 0 && lineage.links.length <= MAX_ADOPTION_LINKS,
+  "Supply a valid lineage index with its independently retained starting head.", "ADOPTION_LINEAGE_INVALID");
+  for (const link of lineage.links) {
     insist(fields(link, ["adopted_head", "receipt_digest", "owner_record_digest"]) &&
       Object.values(link).every(isDigest), "Invalid adoption lineage link.", "ADOPTION_LINEAGE_INVALID");
+  }
+  return lineage;
+}
+
+export function replayLineage(journal, indexFile, indexPin, firstHead, receipts = [], decisions = []) {
+  const lineage = readAdoptionIndex(indexFile, indexPin, firstHead);
+  insist(lineage.links.length === receipts.length && receipts.length === decisions.length,
+    "Supply one receipt and decision per link in order.", "ADOPTION_LINEAGE_INVALID");
+  let previous = { head: firstHead }, baseline;
+  for (const [i, link] of lineage.links.entries()) {
     const record = readOwnerRecord(decisions[i], link.owner_record_digest);
     baseline = prepareFollowup(journal, receipts[i], link.receipt_digest, link.adopted_head,
       record, link.owner_record_digest, previous);
