@@ -6,12 +6,13 @@ import { demoTrustConfig, parseTrustedKeys } from "./trust-config.js";
 import { inspectRegisteredSources, readRegisteredArchive, MAX_AUDIT_ORIGINALS } from "./case-source-audit.js";
 import { buildGapReview, compareGapReviews, readGapReview } from "./case-gap-review.js";
 import { assessAdvance, prepareAdvance } from "./case-advance.js";
-import { adoptionScope, issueAdoption, prepareFollowup, readOwnerRecord } from "./case-adoption.js";
+import { adoptionScope, appendAdoption, issueAdoption, prepareFollowup, readOwnerRecord, replayLineage } from "./case-adoption.js";
 import { usage } from "./cli-args.js";
 
 const gapFlags = ["expect-digest", "trusted-keys", "predecessor-archive", "supporting-document", "out"];
 const transitionFlags = [...gapFlags, "expect-other-digest", "from-head"];
 const ownerFlags = [...transitionFlags, "owner-record", "expect-owner-digest"];
+const lineageFlags = [...transitionFlags, "chain-receipt", "chain-decision"];
 const commands = {
   open: [4, 4, ["trusted-keys"]],
   continue: [3, 3, ["expect-digest"]],
@@ -30,6 +31,8 @@ const commands = {
   gaps: [1, MAX_AUDIT_ORIGINALS + 1, gapFlags],
   advance: [2, MAX_AUDIT_ORIGINALS + 2, transitionFlags],
   adopt: [2, MAX_AUDIT_ORIGINALS + 2, ownerFlags],
+  lineage: [2, MAX_AUDIT_ORIGINALS + 2, lineageFlags],
+  "extend-adoption": [2, MAX_AUDIT_ORIGINALS + 2, [...lineageFlags, "owner-record", "expect-owner-digest"]],
   followup: [2, MAX_AUDIT_ORIGINALS + 2, ownerFlags],
   recheck: [2, MAX_AUDIT_ORIGINALS + 2, [...gapFlags, "expect-other-digest"]],
   audit: [1, MAX_AUDIT_ORIGINALS + 1, ["expect-digest", "scan-revision", "predecessor-archive", "trusted-keys"]],
@@ -41,19 +44,24 @@ function pinnedTrust(trust) {
 
 function reviewCase(command, args, options, loadTrust) {
   const dir = args[0], expected = options["expect-digest"];
-  const ownerAction = command === "adopt" || command === "followup";
-  const advance = command === "advance" || ownerAction;
+  const issuing = command === "adopt" || command === "extend-adoption";
+  const ownerAction = issuing || command === "followup";
+  const chained = command === "lineage" || command === "extend-adoption";
+  const advance = command === "advance" || ownerAction || chained;
   const compare = command === "recheck" || advance;
   if (advance && !options["from-head"]) throw usage("Supply the independently retained baseline case head.");
   if (compare && !options["expect-other-digest"]) throw usage("Supply the independently retained packet digest.");
   const trust = loadTrust(options);
   const journal = readRegisteredArchive(dir, expected, pinnedTrust(trust));
-  let record, baseline;
+  let record, baseline, lineage;
   if (ownerAction) {
     if (!options["owner-record"] || !options["expect-owner-digest"]) throw usage("Supply the owner record and its independent digest.");
     record = readOwnerRecord(options["owner-record"], options["expect-owner-digest"]);
   }
-  if (command === "followup") {
+  if (chained) {
+    ({ baseline, lineage } = replayLineage(journal, args[1], options["expect-other-digest"], options["from-head"],
+      options["chain-receipt"], options["chain-decision"]));
+  } else if (command === "followup") {
     baseline = prepareFollowup(journal, args[1], options["expect-other-digest"], options["from-head"], record, options["expect-owner-digest"]);
   } else if (advance) {
     baseline = prepareAdvance(journal, args[1], options["expect-other-digest"], options["from-head"]);
@@ -72,6 +80,8 @@ function reviewCase(command, args, options, loadTrust) {
   if (advance) {
     result.compared_review_digest = digest(baseline.baselineReview);
     result.advance = assessAdvance(inspected, review, baseline);
+    if (chained) result.verified_prior_lineage = { index_digest: options["expect-other-digest"],
+      first_head: lineage.first_head, links_verified: lineage.links.length, last_adopted_head: baseline.prefix.state.head };
     if (command === "followup") result.prior_adoption = {
       receipt_digest: options["expect-other-digest"], owner_record_digest: options["expect-owner-digest"],
       adopted_head: options["from-head"] };
@@ -80,10 +90,14 @@ function reviewCase(command, args, options, loadTrust) {
       result.scope_digest = digest(result.adoption_scope);
     }
   }
-  if (command === "adopt") {
+  if (issuing) {
     Object.assign(result, issueAdoption(result.advance, result.adoption_scope, baseline.baselineReview,
       review, record, options["expect-owner-digest"]));
-    if (options.out && result.receipt) writeCaseArtifact(options.out, result.receipt);
+    if (result.receipt) {
+      result.lineage = appendAdoption(lineage, result);
+      result.lineage_digest = digest(result.lineage);
+      if (options.out) writeCaseArtifact(options.out, result.receipt);
+    }
     result.receipt_published = Boolean(options.out && result.receipt);
     return result;
   }
@@ -101,7 +115,7 @@ export function runCase(command, args, options, loadTrust) {
   }
   const [dir, actor, issue, argument, reason] = args;
   const expected = options["expect-digest"];
-  if (["audit", "gaps", "recheck", "advance", "adopt", "followup"].includes(command)) {
+  if (["audit", "gaps", "recheck", "advance", "adopt", "followup", "lineage", "extend-adoption"].includes(command)) {
     return reviewCase(command, args, options, loadTrust);
   }
   if (command === "open") {

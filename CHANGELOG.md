@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Replay a pinned index of consecutive owner decisions across withdrawals. Check every shared case head and gap-packet digest, then verify the current originals before publishing a gap packet or recording a fresh adoption.
+
 - Bind an independently pinned human adoption or refusal to the exact withdrawal events in a verified closeout. A later handoff checks the earlier receipt and applies fresh withdrawal and evidence checks beyond the adopted head.
 
 - Assess a later same-series handoff with three independent pins. Replay the exact prior prefix, verify current evidence, and distinguish improved coverage from withdrawn requirements, including temporary withdrawals between the two endpoint scans. Publish a new packet only for a verified extension.
