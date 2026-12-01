@@ -10,7 +10,7 @@ export const MAX_AUDIT_ORIGINALS = 3 * MAX_BATCH_FILES;
 const binding = row => row.action_digest + "/" + row.receipt_digest;
 const registration = journal => journal.events[0].event.data;
 
-function verifyLineage(current, paths) {
+export function readPredecessors(current, paths) {
   const predecessors = [];
   for (const path of paths) {
     const child = registration(predecessors.at(-1) ?? current);
@@ -134,7 +134,7 @@ export function readRegisteredArchive(file, expected, profile) {
 }
 
 export function inspectRegisteredSources(journal, paths, revision, predecessorPaths, trust) {
-  return inspectVerifiedJournal(journal, paths, revision, verifyLineage(journal, predecessorPaths), trust);
+  return inspectVerifiedJournal(journal, paths, revision, readPredecessors(journal, predecessorPaths), trust);
 }
 
 /** Internal replay of a journal already checked against its archive pin. */

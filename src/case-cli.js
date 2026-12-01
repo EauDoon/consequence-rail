@@ -7,6 +7,7 @@ import { inspectRegisteredSources, readRegisteredArchive, MAX_AUDIT_ORIGINALS } 
 import { buildGapReview, compareGapReviews, readGapReview } from "./case-gap-review.js";
 import { assessAdvance, prepareAdvance } from "./case-advance.js";
 import { adoptionScope, appendAdoption, issueAdoption, prepareFollowup, readOwnerRecord, replayLineage } from "./case-adoption.js";
+import { reviewProposedScope, adoptReviewedScope } from "./case-scope-review.js";
 import { auditWithdrawal } from "./case-withdrawal-audit.js";
 import { recoverAdoption } from "./case-adoption-recovery.js";
 import { usage } from "./cli-args.js";
@@ -33,6 +34,8 @@ const commands = {
   gaps: [1, MAX_AUDIT_ORIGINALS + 1, gapFlags],
   advance: [2, MAX_AUDIT_ORIGINALS + 2, transitionFlags],
   adopt: [2, MAX_AUDIT_ORIGINALS + 2, ownerFlags],
+  "review-scope": [2, MAX_AUDIT_ORIGINALS + 2, [...transitionFlags, "at-original", "at-support"]],
+  "adopt-reviewed": [2, MAX_AUDIT_ORIGINALS + 2, [...ownerFlags, "at-original", "at-support"]],
   "audit-withdrawal": [2, MAX_AUDIT_ORIGINALS + 2, [...ownerFlags, "change-id", "prior-original", "prior-support"]],
   "recover-adoption": [2, MAX_AUDIT_ORIGINALS + 2, [...transitionFlags, "link", "prior-original", "prior-support", "owner-record"]],
   lineage: [2, MAX_AUDIT_ORIGINALS + 2, lineageFlags],
@@ -51,7 +54,8 @@ function reviewCase(command, args, options, loadTrust) {
   const issuing = command === "adopt" || command === "extend-adoption";
   const ownerAction = issuing || command === "followup";
   const chained = command === "lineage" || command === "extend-adoption";
-  const advance = command === "advance" || ownerAction || chained;
+  const reviewing = command === "review-scope" || command === "adopt-reviewed";
+  const advance = command === "advance" || ownerAction || chained || reviewing;
   const compare = command === "recheck" || advance;
   if (advance && !options["from-head"]) throw usage("Supply the independently retained baseline case head.");
   if (compare && !options["expect-other-digest"]) throw usage("Supply the independently retained packet digest.");
@@ -108,6 +112,25 @@ function reviewCase(command, args, options, loadTrust) {
       result.scope_digest = digest(result.adoption_scope);
     }
   }
+  if (reviewing) {
+    if (!result.adoption_scope) {
+      result.reviewed_status = result.advance.status === "candidate_not_verified" ? "candidate_not_verified" : "not_required";
+      result.artifact_published = false;
+      return result;
+    }
+    const evidence = reviewProposedScope(journal, result.adoption_scope, options,
+      { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
+    result.evidence_review = evidence;
+    result.evidence_digest = digest(evidence);
+    result.reviewed_status = evidence.status;
+    if (command === "adopt-reviewed" && evidence.status === "ready_for_owner") {
+      Object.assign(result, adoptReviewedScope(result, baseline.baselineReview, options));
+    }
+    const artifact = command === "review-scope" && evidence.status === "ready_for_owner" ? evidence : result.handoff;
+    if (options.out && artifact) writeCaseArtifact(options.out, artifact);
+    result.artifact_published = Boolean(options.out && artifact);
+    return result;
+  }
   if (issuing) {
     Object.assign(result, issueAdoption(result.advance, result.adoption_scope, baseline.baselineReview,
       review, record, options["expect-owner-digest"]));
@@ -133,7 +156,7 @@ export function runCase(command, args, options, loadTrust) {
   }
   const [dir, actor, issue, argument, reason] = args;
   const expected = options["expect-digest"];
-  if (["audit", "gaps", "recheck", "advance", "adopt", "followup", "lineage", "extend-adoption", "recover-adoption", "audit-withdrawal"].includes(command)) {
+  if (["audit", "gaps", "recheck", "advance", "adopt", "followup", "lineage", "extend-adoption", "recover-adoption", "audit-withdrawal", "review-scope", "adopt-reviewed"].includes(command)) {
     return reviewCase(command, args, options, loadTrust);
   }
   if (command === "open") {
