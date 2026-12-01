@@ -53,22 +53,32 @@ export function reviewProposedScope(journal, scope, options, trust) {
   return review;
 }
 
-export function adoptReviewedScope(result, baselineReview, options) {
+export function readReviewedDecision(options, evidenceDigest) {
   insist(options["owner-record"] && options["expect-owner-digest"], "Supply the separately pinned reviewed owner decision.",
     "REVIEWED_DECISION_REQUIRED");
   const envelope = readArtifactFile(options["owner-record"]);
   const ownerPin = assertArtifactDigest(envelope, options["expect-owner-digest"]);
   insist(envelope && Object.keys(envelope).length === 3 && envelope.format === "rail-reviewed-owner-decision/v1" &&
-    Object.hasOwn(envelope, "decision_record") && envelope.evidence_digest === result.evidence_digest,
+    Object.hasOwn(envelope, "decision_record") && envelope.evidence_digest === evidenceDigest,
   "Owner decision must bind this exact freshly reproduced evidence review.", "REVIEWED_DECISION_MISMATCH");
   const record = validateOwnerRecord(envelope.decision_record);
-  const recordPin = digest(record);
-  const issued = issueAdoption(result.advance, result.adoption_scope, baselineReview, result.review, record, recordPin);
-  if (issued.adoption_status === "declined") return { reviewed_status: "declined" };
+  return { record, recordPin: digest(record), ownerPin };
+}
+
+export function reviewedHandoff(evidence, issued, decision) {
   const lineage = appendAdoption(undefined, issued);
-  const handoff = { format: "rail-reviewed-adoption/v1", evidence_review: result.evidence_review,
-    evidence_digest: result.evidence_digest, reviewed_owner_digest: ownerPin, owner_record_digest: recordPin,
+  const handoff = { format: "rail-reviewed-adoption/v1", evidence_review: evidence,
+    evidence_digest: digest(evidence), reviewed_owner_digest: decision.ownerPin, owner_record_digest: decision.recordPin,
     receipt: issued.receipt, receipt_digest: issued.receipt_digest, lineage, lineage_digest: digest(lineage) };
   serializeArtifact(handoff);
+  return handoff;
+}
+
+export function adoptReviewedScope(result, baselineReview, options) {
+  const decision = readReviewedDecision(options, result.evidence_digest);
+  const issued = issueAdoption(result.advance, result.adoption_scope, baselineReview, result.review,
+    decision.record, decision.recordPin);
+  if (issued.adoption_status === "declined") return { reviewed_status: "declined" };
+  const handoff = reviewedHandoff(result.evidence_review, issued, decision);
   return { reviewed_status: "adopted", handoff, handoff_digest: digest(handoff) };
 }

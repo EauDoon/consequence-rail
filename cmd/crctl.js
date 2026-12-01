@@ -112,6 +112,11 @@ Usage:
                      [--at-original <revision>=<file> ...] [--at-support <revision>=<file> ...] [--out <new-review>]
   crctl case adopt-reviewed <candidate> <prior-packet> [current-original...] (same pins and revision evidence)
                      --owner-record <reviewed-decision> --expect-owner-digest <reviewed-decision-digest> [--out <new-handoff>]
+  crctl case receive-reviewed <later-archive> <reviewed-handoff> [later-original...] --from-head <adopted-head>
+                     --expect-digest <later-head> --expect-other-digest <handoff-digest>
+                     --owner-record <reviewed-decision> --expect-owner-digest <reviewed-decision-digest>
+                     [--at-original <revision>=<file> ...] [--at-support <revision>=<file> ...]
+                     [--adopted-original <file> ...] [--adopted-support <file> ...] [--out <new-gap-packet>]
     These evidence review commands accept --trusted-keys <file>, repeated --predecessor-archive <file> and
     repeated --supporting-document <file> for evidence linked to current approvals.
   crctl case salvage <old-dir> --expect-digest <case-head> --out <external-archive.json>
@@ -386,6 +391,7 @@ async function main() {
 
   if (command === "case") {
     const result = runCase(subcommand, positional.slice(2), options, loadTrust);
+    if (subcommand === "receive-reviewed" && result.reception_status !== "received") process.exitCode = 1;
     if (subcommand === "review-scope" && result.reviewed_status !== "ready_for_owner") process.exitCode = 1;
     if (subcommand === "adopt-reviewed" && result.reviewed_status !== "adopted") process.exitCode = 1;
     if (subcommand === "audit-withdrawal" && result.report.status !== "withdrawal_evidence_verified") process.exitCode = 1;
