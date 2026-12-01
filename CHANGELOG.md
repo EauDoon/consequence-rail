@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Recover a missing v1 adoption receipt from its independently pinned index and decision. Reverify original bundles and active approval documents for both historical heads, then publish only on an exact receipt digest match.
+
 - Replay a pinned index of consecutive owner decisions across withdrawals. Check every shared case head and gap-packet digest, then verify the current originals before publishing a gap packet or recording a fresh adoption.
 
 - Bind an independently pinned human adoption or refusal to the exact withdrawal events in a verified closeout. A later handoff checks the earlier receipt and applies fresh withdrawal and evidence checks beyond the adopted head.

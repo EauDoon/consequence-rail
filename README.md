@@ -58,7 +58,7 @@ predecessor head or approval document digest. `case recheck` compares that pinne
 with a fresh verification and reports both recoveries and new deficits.
 When a new archive head arrives, `case advance` checks that the earlier head is in its
 verified journal and traces every intervening scan, closure and approval change before
-publishing a new review packet. For a legitimate withdrawal, `case adopt` binds an independently retained owner decision to the precise held handoff. `case followup` checks the next update. For repeated withdrawals, `case lineage` replays the full series of receipts and owner decisions, and `case extend-adoption` records a fresh decision on the next verified hold. [Operator workflow and migration](docs/operator-closeout.md).
+publishing a new review packet. For a legitimate withdrawal, `case adopt` binds an independently retained owner decision to the precise held handoff. `case followup` checks the next update. For repeated withdrawals, `case lineage` replays the full series of receipts and owner decisions, and `case extend-adoption` records a fresh decision on the next verified hold. If a receipt is lost, `case recover-adoption` can reproduce it from its pinned index, original decision and separate historical evidence sets. [Operator workflow and migration](docs/operator-closeout.md).
 
 ## Two invariants
 

@@ -304,6 +304,22 @@ test("withdrawn approval is bound to the removal event and the displaced approva
   const facts = { kind: "approval_withdrawn", revision: withdrawal.event.revision, event_hash: withdrawal.hash,
     details: { issue_id: issue, decision_hash: previousDecision, evidence_digest: digest(read(oldDoc)) } };
   assert.deepEqual(result.adoption_scope.changes, [{ ...facts, id: digest(facts) }]);
+  // Fresh recovery needs the displaced document as well as the replacement.
+  const explicit = decision({ scope_digest: result.scope_digest, change_ids: [digest(facts)], owner: "synthetic-custodian" });
+  const human = ownerFile("support-recovery-owner.json", explicit);
+  const issued = ok(0, "adopt", file, priorPacket, projection, "--from-head", baselineHead, "--expect-digest", closed,
+    "--expect-other-digest", prior.review_digest, "--supporting-document", newDoc, ...human);
+  const recovery = ["recover-adoption", file, save("support-index.json", issued.lineage), projection,
+    "--from-head", baselineHead, "--expect-digest", closed, "--expect-other-digest", issued.lineage_digest,
+    "--link", "1", "--owner-record", human[1], "--prior-original", projection];
+  const recovered = ok(0, ...recovery, "--prior-support", oldDoc, "--supporting-document", newDoc);
+  assert.equal(recovered.receipt_digest, issued.receipt_digest);
+  const dest = path("misplaced-support.json");
+  const misplaced = ok(1, ...recovery, "--prior-support", newDoc, "--supporting-document", oldDoc, "--out", dest);
+  assert.equal(misplaced.recovery_status, "evidence_needed");
+  assert.ok(misplaced.baseline_review.gaps.some(gap => gap.kind === "missing_support" && gap.target.evidence_digest === digest(read(oldDoc))));
+  assert.ok(misplaced.adopted_review.gaps.some(gap => gap.kind === "missing_support" && gap.target.evidence_digest === digest(read(newDoc))));
+  assert.equal(existsSync(dest), false);
 });
 
 test("consecutive withdrawals retain both owner decisions and a third one remains held", () => {
@@ -380,9 +396,85 @@ test("consecutive withdrawals retain both owner decisions and a third one remain
   const altRecord = { ...secondRecord, scope_digest: alternateScope.scope_digest };
   const altOwner = ownerFile("chain-alt-owner.json", altRecord), altReceipt = path("chain-alt-receipt.json");
   ok(0, "adopt", ...altArgs, ...altOwner, "--out", altReceipt);
+  const oldPartial = ok(0, "adopt", ...altArgs, ...altOwner);
+  const oldIndex = save("incomplete-history-index.json", oldPartial.lineage);
+  const cannotRecover = ["recover-adoption", later.file, oldIndex, original, "--from-head", candidate.head,
+    "--expect-digest", later.head, "--expect-other-digest", oldPartial.lineage_digest, "--link", "1",
+    "--owner-record", altOwner[1], "--out", unopened];
+  assert.equal(ok(1, ...cannotRecover).recovery_status, "evidence_needed");
+  assert.equal(ok(1, ...cannotRecover, "--prior-original", original).recovery_status, "decision_not_reproduced");
+  assert.equal(existsSync(unopened), false);
   const discontinuous = { ...index1, links: [...index1.links, receiptLink(read(altReceipt))] };
   const disjoint = run(...args("lineage", later, discontinuous, [pairs[0], [altReceipt, altOwner[1]]]), "--out", unopened);
   assert.notEqual(disjoint.status, 0);
   assert.match(disjoint.stderr, /preceding head and exact gap packet/);
   assert.equal(existsSync(unopened), false);
+});
+
+test("recover either indexed receipt from fresh historical evidence, then use it in a restored handoff", () => {
+  const record = decision({ owner: "synthetic-custodian" }), firstOwner = ownerFile("restore-owner1.json", record);
+  const first = ok(0, ...adoptArgs(candidate, firstOwner, original));
+  const next = branch(candidate.file, candidate.head, "restore-withdrawal", [2, 1]);
+  const firstIndex = save("restore-index1.json", first.lineage), firstCopy = save("retained-for-issue.json", first.receipt);
+  const priorChain = [next.file, firstIndex, original, "--from-head", baseline.head, "--expect-digest", next.head,
+    "--expect-other-digest", first.lineage_digest, "--chain-receipt", firstCopy, "--chain-decision", firstOwner[1]];
+  const hold = ok(1, "lineage", ...priorChain);
+  const secondOwner = ownerFile("restore-owner2.json", decision({ owner: "synthetic-review",
+    scope_digest: hold.scope_digest, change_ids: oracle(candidate.head, next.file).map(row => row.id) }));
+  const second = ok(0, "extend-adoption", ...priorChain, ...secondOwner);
+  const later = branch(next.file, next.head, "restore-continuation", [1]);
+  const restored = path("recovered-custody-journal");
+  ok(0, "restore", restored, later.file, "--expect-digest", later.head);
+  const sealed = archive(restored, later.head, "independent-recovery-archive.json");
+  const index = save("restore-index2.json", second.lineage);
+  function args(number, owner, originalFiles, priorFiles, overrides = {}) {
+    return ["recover-adoption", overrides.archive ?? sealed, overrides.index ?? index, ...originalFiles,
+      "--from-head", baseline.head, "--expect-digest", overrides.head ?? later.head,
+      "--expect-other-digest", overrides.pin ?? second.lineage_digest, "--link", String(number),
+      "--owner-record", owner[1], ...priorFiles.flatMap(file => ["--prior-original", file])];
+  }
+  const recovered = [];
+  for (const [i, prior, owner, reference] of [[1, [original, original, original], firstOwner, first], [2, [original], secondOwner, second]]) {
+    const out = path("rebuilt-receipt-" + i + ".json");
+    const report = ok(0, ...args(i, owner, [original], prior), "--out", out);
+    assert.equal(report.recovery_status, "recovered");
+    assert.equal(report.receipt_published, true);
+    assert.equal(report.receipt_digest, digest(reference.receipt));
+    assert.deepEqual(read(out), reference.receipt);
+    assert.equal(report.link_number, i);
+    assert.equal(report.baseline_review.source_verified, true);
+    assert.equal(report.adopted_review.closeout_verified, true);
+    refused(...args(i, owner, [original], prior), "--out", out);
+    assert.equal(digest(read(out)), reference.receipt_digest);
+    recovered.push(out);
+  }
+  const complete = ok(0, "lineage", sealed, index, original, "--from-head", baseline.head, "--expect-digest", later.head,
+    "--expect-other-digest", second.lineage_digest, "--chain-receipt", recovered[0], "--chain-decision", firstOwner[1],
+    "--chain-receipt", recovered[1], "--chain-decision", secondOwner[1]);
+  assert.equal(complete.verified_prior_lineage.links_verified, 2);
+  const untouched = path("failed-recovery.json");
+  const short = ok(1, ...args(1, firstOwner, [original], [original, original]), "--out", untouched);
+  assert.equal(short.baseline_review.gaps.find(row => row.kind === "missing_bundle").quantity, 1);
+  assert.equal(short.adopted_review.closeout_verified, true);
+  assert.equal(short.recovery_status, "evidence_needed");
+  assert.equal(short.receipt, undefined);
+  const surplus = ok(1, ...args(1, firstOwner, [original, original], [original, original, original]), "--out", untouched);
+  assert.equal(surplus.adopted_review.gaps.find(row => row.kind === "surplus_bundle").quantity, 1);
+  const nested = join(restored, "recovery.json");
+  refused(...args(2, secondOwner, [original], [original]), "--out", nested);
+  assert.equal(existsSync(nested), false);
+  const noNew = ok(1, ...args(2, secondOwner, [], [original]), "--out", untouched);
+  assert.equal(noNew.baseline_review.source_verified, true);
+  assert.equal(noNew.adopted_review.closeout_verified, false);
+  refused(...args(2, firstOwner, [original], [original]), "--out", untouched);
+  const wrong = structuredClone(second.lineage);
+  wrong.links[0].receipt_digest = second.receipt_digest;
+  const badPin = ok(1, ...args(1, firstOwner, [original], [original, original, original],
+    { index: save("substituted-receipt-pin.json", wrong), pin: digest(wrong) }), "--out", untouched);
+  assert.equal(badPin.recovery_status, "receipt_pin_mismatch");
+  assert.equal(badPin.receipt, undefined);
+  const sibling = branch(candidate.file, candidate.head, "restore-sibling", [1]);
+  refused(...args(1, firstOwner, [original], [original, original, original], { archive: sibling.file, head: sibling.head }), "--out", untouched);
+  refused(...args(3, firstOwner, [original], [original]), "--out", untouched);
+  assert.equal(existsSync(untouched), false);
 });
