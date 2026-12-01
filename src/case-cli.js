@@ -9,6 +9,7 @@ import { assessAdvance, prepareAdvance } from "./case-advance.js";
 import { adoptionScope, appendAdoption, issueAdoption, prepareFollowup, readOwnerRecord, replayLineage } from "./case-adoption.js";
 import { reviewProposedScope, adoptReviewedScope } from "./case-scope-review.js";
 import { auditWithdrawal } from "./case-withdrawal-audit.js";
+import { receiveReviewed } from "./case-reviewed-reception.js";
 import { recoverAdoption } from "./case-adoption-recovery.js";
 import { usage } from "./cli-args.js";
 
@@ -35,6 +36,7 @@ const commands = {
   advance: [2, MAX_AUDIT_ORIGINALS + 2, transitionFlags],
   adopt: [2, MAX_AUDIT_ORIGINALS + 2, ownerFlags],
   "review-scope": [2, MAX_AUDIT_ORIGINALS + 2, [...transitionFlags, "at-original", "at-support"]],
+  "receive-reviewed": [2, MAX_AUDIT_ORIGINALS + 2, [...ownerFlags, "at-original", "at-support", "adopted-original", "adopted-support"]],
   "adopt-reviewed": [2, MAX_AUDIT_ORIGINALS + 2, [...ownerFlags, "at-original", "at-support"]],
   "audit-withdrawal": [2, MAX_AUDIT_ORIGINALS + 2, [...ownerFlags, "change-id", "prior-original", "prior-support"]],
   "recover-adoption": [2, MAX_AUDIT_ORIGINALS + 2, [...transitionFlags, "link", "prior-original", "prior-support", "owner-record"]],
@@ -61,6 +63,13 @@ function reviewCase(command, args, options, loadTrust) {
   if (compare && !options["expect-other-digest"]) throw usage("Supply the independently retained packet digest.");
   const trust = loadTrust(options);
   const journal = readRegisteredArchive(dir, expected, pinnedTrust(trust));
+  if (command === "receive-reviewed") {
+    const result = receiveReviewed(journal, args[1], args.slice(2), options,
+      { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
+    result.packet_published = Boolean(options.out && result.reception_status === "received");
+    if (result.packet_published) writeCaseArtifact(options.out, result.review);
+    return result;
+  }
   if (command === "audit-withdrawal") {
     const report = auditWithdrawal(journal, args[1], args.slice(2), options,
       { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
@@ -156,7 +165,7 @@ export function runCase(command, args, options, loadTrust) {
   }
   const [dir, actor, issue, argument, reason] = args;
   const expected = options["expect-digest"];
-  if (["audit", "gaps", "recheck", "advance", "adopt", "followup", "lineage", "extend-adoption", "recover-adoption", "audit-withdrawal", "review-scope", "adopt-reviewed"].includes(command)) {
+  if (["audit", "gaps", "recheck", "advance", "adopt", "followup", "lineage", "extend-adoption", "recover-adoption", "audit-withdrawal", "review-scope", "adopt-reviewed", "receive-reviewed"].includes(command)) {
     return reviewCase(command, args, options, loadTrust);
   }
   if (command === "open") {
