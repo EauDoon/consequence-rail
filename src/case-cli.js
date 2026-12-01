@@ -7,6 +7,7 @@ import { inspectRegisteredSources, readRegisteredArchive, MAX_AUDIT_ORIGINALS } 
 import { buildGapReview, compareGapReviews, readGapReview } from "./case-gap-review.js";
 import { assessAdvance, prepareAdvance } from "./case-advance.js";
 import { adoptionScope, appendAdoption, issueAdoption, prepareFollowup, readOwnerRecord, replayLineage } from "./case-adoption.js";
+import { auditWithdrawal } from "./case-withdrawal-audit.js";
 import { recoverAdoption } from "./case-adoption-recovery.js";
 import { usage } from "./cli-args.js";
 
@@ -32,6 +33,7 @@ const commands = {
   gaps: [1, MAX_AUDIT_ORIGINALS + 1, gapFlags],
   advance: [2, MAX_AUDIT_ORIGINALS + 2, transitionFlags],
   adopt: [2, MAX_AUDIT_ORIGINALS + 2, ownerFlags],
+  "audit-withdrawal": [2, MAX_AUDIT_ORIGINALS + 2, [...ownerFlags, "change-id", "prior-original", "prior-support"]],
   "recover-adoption": [2, MAX_AUDIT_ORIGINALS + 2, [...transitionFlags, "link", "prior-original", "prior-support", "owner-record"]],
   lineage: [2, MAX_AUDIT_ORIGINALS + 2, lineageFlags],
   "extend-adoption": [2, MAX_AUDIT_ORIGINALS + 2, [...lineageFlags, "owner-record", "expect-owner-digest"]],
@@ -55,6 +57,13 @@ function reviewCase(command, args, options, loadTrust) {
   if (compare && !options["expect-other-digest"]) throw usage("Supply the independently retained packet digest.");
   const trust = loadTrust(options);
   const journal = readRegisteredArchive(dir, expected, pinnedTrust(trust));
+  if (command === "audit-withdrawal") {
+    const report = auditWithdrawal(journal, args[1], args.slice(2), options,
+      { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
+    const publish = Boolean(options.out && report.status === "withdrawal_evidence_verified");
+    if (publish) writeCaseArtifact(options.out, report);
+    return { report, report_digest: digest(report), report_published: publish };
+  }
   if (command === "recover-adoption") {
     const recovered = recoverAdoption(journal, args[1], args.slice(2), options,
       { trustedKeys: trust.rail, trustedConnectorKeys: trust.connector });
@@ -124,7 +133,7 @@ export function runCase(command, args, options, loadTrust) {
   }
   const [dir, actor, issue, argument, reason] = args;
   const expected = options["expect-digest"];
-  if (["audit", "gaps", "recheck", "advance", "adopt", "followup", "lineage", "extend-adoption", "recover-adoption"].includes(command)) {
+  if (["audit", "gaps", "recheck", "advance", "adopt", "followup", "lineage", "extend-adoption", "recover-adoption", "audit-withdrawal"].includes(command)) {
     return reviewCase(command, args, options, loadTrust);
   }
   if (command === "open") {

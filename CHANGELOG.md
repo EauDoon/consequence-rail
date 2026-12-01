@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Verify the evidence immediately before and after one accepted withdrawal. A pinned audit names the raw transition and checks both historical inventories and active approval documents, including intermediate withdrawals between equal endpoint counts.
+
 - Recover a missing v1 adoption receipt from its independently pinned index and decision. Reverify original bundles and active approval documents for both historical heads, then publish only on an exact receipt digest match.
 
 - Replay a pinned index of consecutive owner decisions across withdrawals. Check every shared case head and gap-packet digest, then verify the current originals before publishing a gap packet or recording a fresh adoption.
