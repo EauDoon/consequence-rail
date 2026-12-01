@@ -158,9 +158,52 @@ Supply the pinned adoption receipt and the original, independently pinned owner 
 node cmd/crctl.js case followup later.json adoption.json refund.json --from-head HELD_HEAD --expect-digest LATER_HEAD --expect-other-digest RECEIPT_DIGEST --owner-record decision.json --expect-owner-digest DECISION_DIGEST --out later-gaps.json
 ```
 
-Follow-up rebuilds the accepted change list from the raw historical prefix and validates both earlier gap packets against their recorded inventory and policy. It then verifies the current originals and applies the ordinary transition rules to every revision after the adopted head. A later withdrawal, even one of identical quantity for the same bundle, requires a separate owner decision. A held or incomplete follow-up publishes no new baseline. If a later withdrawal merits separate review, use the accepted receipt's `review` as the earlier gap packet with its `scope.candidate_review_digest`, and obtain a fresh decision for the new scope.
+Follow-up rebuilds the accepted change list from the raw historical prefix and validates both earlier gap packets against their recorded inventory and policy. It then verifies the current originals and applies the ordinary transition rules to every revision after the adopted head. A later withdrawal, even one of identical quantity for the same bundle, requires a separate owner decision. A held or incomplete follow-up publishes no new baseline. For repeated withdrawals, retain the earlier receipt and decision and present them through the lineage workflow below.
 
 These records are unsigned. Their pins establish which bytes were supplied. Authenticating the owner, confirming authority, and judging the rationale remain with the receiving organization. Follow-up relies on the pinned records for the earlier source-verification result. It freshly verifies the later evidence. Both workflows are local and leave journal state intact.
+
+## Carry owner decisions across repeated withdrawals
+
+Use `case lineage` when a recipient needs to check several accepted withdrawals against one later archive. Begin with a trusted first head and a separately retained digest for the index. The index contains one row per adoption, in chronological order. Each row binds the adopted head, the receipt digest and the original owner-record digest. File paths and human decision text stay outside the index.
+
+A successful `case adopt` returns the initial index in its JSON report's `lineage` field and its canonical pin in `lineage_digest`. Save that field as an ordinary JSON file, retain its digest separately, and keep the original receipt and owner record. For example, given the saved report, `jq '.lineage' first-adoption-report.json > first-index.json` extracts the index. Choose a new destination for this shell redirection. `--out` on the adoption command itself saves the receipt. For a receipt made with the earlier CLI, construct the same one-link index from the independently retained head and pins shown below.
+
+```json
+{
+  "format": "rail-adoption-lineage/v1",
+  "first_head": "<original baseline head>",
+  "links": [{
+    "adopted_head": "<first accepted candidate head>",
+    "receipt_digest": "<original receipt digest>",
+    "owner_record_digest": "<original decision digest>"
+  }]
+}
+```
+
+1. Present the pinned index, every listed receipt and decision in order, and all current originals. For the first adopted withdrawal, run the following command.
+
+   ```sh
+   node cmd/crctl.js case lineage later.json first-index.json refund.json \
+     --from-head FIRST_HEAD --expect-digest LATER_HEAD --expect-other-digest FIRST_INDEX_DIGEST \
+     --chain-receipt receipt-1.json --chain-decision decision-1.json
+   ```
+
+2. Read `verified_prior_lineage` for the verified link count and terminal adopted head. Read `advance.status` for the later candidate. A clean descendant can publish a fresh gap packet with `--out`. For a new `scope_review_required`, give the reported scope and event IDs to the owner. Obtain a separately retained and pinned decision for those events. Record an affirmative decision with the following command.
+
+   ```sh
+   node cmd/crctl.js case extend-adoption later.json first-index.json refund.json \
+     --from-head FIRST_HEAD --expect-digest LATER_HEAD --expect-other-digest FIRST_INDEX_DIGEST \
+     --chain-receipt receipt-1.json --chain-decision decision-1.json \
+     --owner-record decision-2.json --expect-owner-digest DECISION_2_DIGEST --out receipt-2.json
+   ```
+
+   Save the updated `lineage` and its `lineage_digest` from the successful report. The new receipt uses the existing v1 receipt format. Prior receipts and decisions remain individual artifacts. A decline, missing current evidence or absence of a new hold produces no receipt. A stale owner record or discontinuity is an error and leaves the output destination untouched.
+
+3. For the next archive, use the updated index and digest, the same `--from-head FIRST_HEAD`, and both pairs of `--chain-receipt` and `--chain-decision` in order. Continue to supply the new candidate's independently held head, registered policy, current originals and any required supporting documents or predecessor archives.
+
+The verifier reconstructs each acceptance from the raw journal prefix. Adjacent receipts must share both the exact head and the exact gap packet at that head. A shorter index leaves any later withdrawal subject to fresh review. Keep each independently retained index pin to detect a substituted history. The review covers the supplied branch beginning at the trusted first head. Historical source-verification results come from the pinned packets. Only the current candidate's sources are checked afresh. Authenticating people and their authority remains an external responsibility.
+
+One review accepts up to 16 links. A 16-link index can still review a later candidate. Extending it with a seventeenth decision is refused before publication. If a recipient starts a separately governed segment from a later head, retain the earlier segment and its external pins. A successful check of the new segment covers only that segment.
 
 ## Recover a 2.0.0 journal with an accidental nested export
 

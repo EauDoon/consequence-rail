@@ -69,3 +69,15 @@ test("arguments after -- stay positional", () => {
     { positional: ["bundle", "verify", "--json"], options: {} },
   );
 });
+
+test("lineage evidence file lists keep their own order and reject a seventeenth input", () => {
+  const pairs = ["--chain-receipt", "receipt1", "--chain-decision=decision1", "--chain-receipt=receipt2",
+    "--chain-decision", "decision2"];
+  assert.deepEqual(parseCliArgs(pairs).options, { "chain-receipt": ["receipt1", "receipt2"],
+    "chain-decision": ["decision1", "decision2"] });
+  for (const flag of ["--chain-receipt", "--chain-decision"]) {
+    const sixteen = Array.from({ length: 16 }, (_, i) => flag + "=file" + i);
+    assert.equal(parseCliArgs(sixteen).options[flag.slice(2)].length, 16);
+    assert.match(usageMessage([...sixteen, flag, "extra"]), /maximum 16/);
+  }
+});
