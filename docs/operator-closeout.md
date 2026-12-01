@@ -205,6 +205,34 @@ The verifier reconstructs each acceptance from the raw journal prefix. Adjacent 
 
 One review accepts up to 16 links. A 16-link index can still review a later candidate. Extending it with a seventeenth decision is refused before publication. If a recipient starts a separately governed segment from a later head, retain the earlier segment and its external pins. A successful check of the new segment covers only that segment.
 
+## Recover a missing adoption receipt
+
+If a receipt file is lost, keep the source archive and obtain the original owner decision and the independently pinned lineage index. Choose the link number from the index, counting from one. The preceding link's adopted head is its baseline. For link one, the baseline is the index's first head. Supply an archive containing every indexed head, even when recovering an earlier link. The archive may end at the final adopted head or extend beyond it.
+
+Prepare **two historical evidence sets**. For the baseline head, pass each original bundle with `--prior-original`, including repeated copies, and each document for an active approval with `--prior-support`. For the adopted head, supply the original bundles as positional arguments and the approval documents with `--supporting-document`. When a file was required at both heads, supply it in both sets. Use the registered trust policy and any predecessor archives for the series, just as for the original gap review.
+
+For example, the first scan below recorded the refund bundle twice and the adopted scan recorded it once. A separately retained index and decision allow the custodian to recover the missing receipt without another copy of a prior receipt or gap packet.
+
+```sh
+node cmd/crctl.js case recover-adoption later-archive.json index.json refund.json \
+  --link 1 --from-head FIRST_HEAD --expect-digest ARCHIVE_HEAD --expect-other-digest INDEX_DIGEST \
+  --owner-record decision-1.json --prior-original refund.json --prior-original refund.json \
+  --out recovered-receipt-1.json
+```
+
+Read `baseline_review` and `adopted_review` separately. They show missing quantities, source provenance and the historical approval documents needed at each head. The receiver checks the retained owner record against its indexed digest, reconstructs the withdrawal scope from the journal, and compares the resulting v1 receipt with the exact indexed canonical SHA-256 digest. On `recovered`, keep the printed `receipt_digest` and use the recovered receipt in an ordinary `case lineage` review of a later candidate. An existing output file is preserved.
+
+| Recovery status | Operator action |
+|---|---|
+| `evidence_needed` | Read the gaps for each head. Recover missing copies or support, remove surplus inputs, and verify predecessor coverage. |
+| `no_recorded_withdrawal` | Check the selected link and historical heads against the independent index. |
+| `decision_not_reproduced` | Compare the original decision scope with the selected heads and historical evidence. A decision that used an incomplete baseline can have a different scope even after all missing files are supplied. |
+| `receipt_pin_mismatch` | Reconcile the original index and its independently retained pin. The reconstructed receipt did not reproduce the expected digest. |
+
+Each unsuccessful status exits 1 and leaves the requested output untouched. Invalid archive, decision or index pins and out-of-order heads are errors. The recovery requires complete source and active-support verification at the baseline, plus a verified closed handoff at the adopted head. If the historical baseline packet itself recorded evidence gaps, retain or restore the original receipt from backup.
+
+This check covers the selected link. It verifies the order of all indexed heads, but the other links' receipts and decisions still require ordinary lineage review. Earlier scan inventories, superseded supporting records and a later archive's current evidence remain outside this historical receipt. Authentication of owner identity and authority belongs to the independent decision process. The receipt pin commits to canonical JSON and permits equivalent file formatting.
+
 ## Recover a 2.0.0 journal with an accidental nested export
 
 Version 2.1.0 refuses to create an export, new case, restore or linked successor inside a journal. In 2.0.0 a nested output could succeed and make subsequent case reads fail with `CASE_INTEGRITY`. To recover a previously affected directory, use the independently recorded head and a destination outside the original case.
