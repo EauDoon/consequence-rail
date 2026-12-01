@@ -93,6 +93,11 @@ Usage:
   crctl case followup <later-archive> <adoption-receipt> [original...] --from-head <adopted-head>
                       --expect-digest <later-head> --expect-other-digest <receipt-digest>
                       --owner-record <decision.json> --expect-owner-digest <decision-digest> [--out <new-packet>]
+  crctl case lineage <later-archive> <lineage-index> [original...] --from-head <first-head>
+                     --expect-digest <later-head> --expect-other-digest <index-digest>
+                     --chain-receipt <receipt> --chain-decision <decision> ... [--out <new-packet>]
+  crctl case extend-adoption <later-archive> <lineage-index> [original...] (same pins and chain files)
+                     --owner-record <fresh-decision> --expect-owner-digest <fresh-decision-digest> [--out <new-receipt>]
     These evidence review commands accept --trusted-keys <file>, repeated --predecessor-archive <file> and
     repeated --supporting-document <file> for evidence linked to current approvals.
   crctl case salvage <old-dir> --expect-digest <case-head> --out <external-archive.json>
@@ -368,8 +373,8 @@ async function main() {
   if (command === "case") {
     const result = runCase(subcommand, positional.slice(2), options, loadTrust);
     if (subcommand === "audit" && !result.verified_current_scope) process.exitCode = 1;
-    if (["advance", "followup"].includes(subcommand) && result.advance.status !== "verified_extension") process.exitCode = 1;
-    if (subcommand === "adopt" && result.adoption_status !== "adopted") process.exitCode = 1;
+    if (["advance", "followup", "lineage"].includes(subcommand) && result.advance.status !== "verified_extension") process.exitCode = 1;
+    if (["adopt", "extend-adoption"].includes(subcommand) && result.adoption_status !== "adopted") process.exitCode = 1;
     if (["gaps", "recheck"].includes(subcommand) && !result.review.closeout_verified) process.exitCode = 1;
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
     return;
