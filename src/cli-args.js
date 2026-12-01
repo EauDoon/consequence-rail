@@ -13,6 +13,8 @@ export const VALUE_FLAGS = Object.freeze({
   "--supporting-document": "supporting-document",
   "--expect-digest": "expect-digest",
   "--from-head": "from-head",
+  "--chain-receipt": "chain-receipt",
+  "--chain-decision": "chain-decision",
   "--owner-record": "owner-record",
   "--expect-owner-digest": "expect-owner-digest",
   "--expect-other-digest": "expect-other-digest",
@@ -45,13 +47,19 @@ function acceptsNextValue(flag, value) {
   return DIGEST_PIN_FLAGS.has(flag) && DIGEST_TOKEN.test(value);
 }
 
+export const MAX_ADOPTION_LINKS = 16;
+const repeatLimits = new Map([
+  ["chain-receipt", MAX_ADOPTION_LINKS], ["chain-decision", MAX_ADOPTION_LINKS],
+  ["predecessor-archive", 16], ["supporting-document", 256],
+]);
+
 export function parseCliArgs(args) {
   const positional = [];
   const options = {};
   const setValue = (flag, name, value) => {
-    if (name === "predecessor-archive" || name === "supporting-document") {
+    if (repeatLimits.has(name)) {
       const files = options[name] ?? [];
-      const limit = name === "predecessor-archive" ? 16 : 256;
+      const limit = repeatLimits.get(name);
       if (files.length >= limit) throw usage("Too many values for --" + name + " (maximum " + limit + ").");
       files.push(value);
       options[name] = files;

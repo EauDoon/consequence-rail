@@ -305,3 +305,84 @@ test("withdrawn approval is bound to the removal event and the displaced approva
     details: { issue_id: issue, decision_hash: previousDecision, evidence_digest: digest(read(oldDoc)) } };
   assert.deepEqual(result.adoption_scope.changes, [{ ...facts, id: digest(facts) }]);
 });
+
+test("consecutive withdrawals retain both owner decisions and a third one remains held", () => {
+  const firstRecord = decision({ owner: "synthetic-review-desk" });
+  const firstOwner = ownerFile("chain-owner-one.json", firstRecord);
+  const firstReceipt = path("chain-receipt-one.json");
+  const first = ok(0, ...adoptArgs(candidate, firstOwner, original), "--out", firstReceipt);
+  const receiptLink = receipt => ({ adopted_head: receipt.scope.candidate_head, receipt_digest: digest(receipt),
+    owner_record_digest: receipt.owner_record_digest });
+  const index1 = { format: "rail-adoption-lineage/v1", first_head: baseline.head, links: [receiptLink(read(firstReceipt))] };
+  assert.deepEqual(first.lineage, index1);
+  assert.equal(first.lineage_digest, digest(index1));
+  function args(cmd, later, index, files, sources = [original], firstHead = baseline.head) {
+    return [cmd, later.file, save("chain-input.json", index), ...sources, "--from-head", firstHead,
+      "--expect-digest", later.head, "--expect-other-digest", digest(index),
+      ...files.flatMap(([r, d]) => ["--chain-receipt", r, "--chain-decision", d])];
+  }
+  const pairs = [[firstReceipt, firstOwner[1]]];
+  const secondCase = branch(candidate.file, candidate.head, "chain-second", [2, 1]);
+  const secondHeld = ok(1, ...args("lineage", secondCase, index1, pairs));
+  const secondChange = oracle(candidate.head, secondCase.file);
+  assert.equal(secondHeld.advance.status, "scope_review_required");
+  assert.deepEqual(secondHeld.adoption_scope.changes, secondChange);
+  assert.notEqual(secondChange[0].id, firstRecord.change_ids.at(-1));
+  const out = path("chain-receipt-two.json");
+  const extend = args("extend-adoption", secondCase, index1, pairs);
+  refused(...extend, ...firstOwner, "--out", out);
+  const secondRecord = decision({ scope_digest: secondHeld.scope_digest, change_ids: secondChange.map(row => row.id),
+    owner: "synthetic-second-desk", rationale: "Synthetic second count correction." });
+  const secondOwner = ownerFile("chain-owner-two.json", secondRecord);
+  const decline = ownerFile("chain-decline.json", { ...secondRecord, decision: "decline" });
+  assert.equal(ok(1, ...extend, ...decline, "--out", out).adoption_status, "declined");
+  assert.equal(ok(1, ...args("extend-adoption", secondCase, index1, pairs, []), ...secondOwner, "--out", out)
+    .adoption_status, "candidate_not_verified");
+  assert.equal(existsSync(out), false);
+  const second = ok(0, ...extend, ...secondOwner, "--out", out);
+  const index2 = { ...index1, links: [...index1.links, receiptLink(read(out))] };
+  assert.deepEqual(second.lineage, index2);
+  assert.equal(second.lineage_digest, digest(index2));
+  assert.equal(second.verified_prior_lineage.links_verified, 1);
+  pairs.push([out, secondOwner[1]]);
+  const later = branch(secondCase.file, secondCase.head, "chain-clean-later", [1]);
+  const clean = ok(0, ...args("lineage", later, index2, pairs), "--out", path("chain-clean.json"));
+  assert.equal(clean.advance.status, "verified_extension");
+  assert.deepEqual(clean.verified_prior_lineage, { index_digest: digest(index2), first_head: baseline.head,
+    links_verified: 2, last_adopted_head: secondCase.head });
+  assert.equal(digest(read(path("chain-clean.json"))), clean.review_digest);
+
+  const third = branch(secondCase.file, secondCase.head, "third-withdrawal", [2, 1]);
+  const unopened = path("chain-no-packet.json");
+  const fresh = ok(1, ...args("lineage", third, index2, pairs), "--out", unopened);
+  assert.deepEqual(fresh.adoption_scope.changes, oracle(secondCase.head, third.file));
+  assert.notEqual(fresh.scope_digest, secondHeld.scope_digest);
+  refused(...args("extend-adoption", third, index2, pairs), ...secondOwner, "--out", unopened);
+  for (const [index, files] of [
+    [{ ...index2, links: index2.links.slice(1) }, pairs.slice(1)],
+    [{ ...index2, links: [...index2.links].reverse() }, [...pairs].reverse()],
+    [index2, [pairs[0], pairs[0]]], [index2, [[firstReceipt, secondOwner[1]], pairs[1]]],
+    [index2, pairs.slice(1)], [{ ...index2, first_head: candidate.head }, pairs],
+  ]) refused(...args("lineage", later, index, files), "--out", unopened);
+  const truncated = ok(1, ...args("lineage", later, index1, pairs.slice(0, 1)), "--out", unopened);
+  assert.equal(truncated.advance.status, "scope_review_required");
+  assert.deepEqual(truncated.adoption_scope.changes, oracle(candidate.head, later.file));
+  const sibling = branch(candidate.file, candidate.head, "chain-sibling", [1]);
+  refused(...args("lineage", sibling, index2, pairs), "--out", unopened);
+  assert.equal(existsSync(unopened), false);
+
+  // Each receipt can be legitimate in isolation while their shared head has two different gap packets.
+  const alt = path("chain-shared-head-other-review.json");
+  const less = ok(1, "gaps", candidate.file, "--expect-digest", candidate.head, "--out", alt);
+  const altArgs = [secondCase.file, alt, original, "--from-head", candidate.head,
+    "--expect-digest", secondCase.head, "--expect-other-digest", less.review_digest];
+  const alternateScope = ok(1, "advance", ...altArgs);
+  const altRecord = { ...secondRecord, scope_digest: alternateScope.scope_digest };
+  const altOwner = ownerFile("chain-alt-owner.json", altRecord), altReceipt = path("chain-alt-receipt.json");
+  ok(0, "adopt", ...altArgs, ...altOwner, "--out", altReceipt);
+  const discontinuous = { ...index1, links: [...index1.links, receiptLink(read(altReceipt))] };
+  const disjoint = run(...args("lineage", later, discontinuous, [pairs[0], [altReceipt, altOwner[1]]]), "--out", unopened);
+  assert.notEqual(disjoint.status, 0);
+  assert.match(disjoint.stderr, /preceding head and exact gap packet/);
+  assert.equal(existsSync(unopened), false);
+});

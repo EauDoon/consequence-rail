@@ -1,3 +1,4 @@
+import { MAX_ADOPTION_LINKS } from "./cli-args.js";
 import { digest } from "./canonical.js";
 import { assertArtifactDigest, readArtifactFile, serializeArtifact } from "./artifact-files.js";
 import { assessAdvance, baselineFromReview, prefixOf } from "./case-advance.js";
@@ -69,13 +70,18 @@ export function issueAdoption(advance, scope, baselineReview, review, ownerRecor
 
 /** Independently cross-check the sealed adoption against both replays in the later journal.
  * Fresh follow-up evidence is verified separately. Keeping the receipt does not reverify prior source bytes. */
-export function prepareFollowup(journal, file, receiptPin, adoptedHead, ownerRecord, ownerPin) {
+export function prepareFollowup(journal, file, receiptPin, adoptedHead, ownerRecord, ownerPin, previous) {
   const receipt = readArtifactFile(file);
   assertArtifactDigest(receipt, receiptPin);
   insist(fields(receipt, ["format","scope","scope_digest","owner_record_digest","baseline_review","review"]) &&
     receipt.format === receiptFormat && receipt.scope?.candidate_head === adoptedHead &&
     receipt.owner_record_digest === ownerPin && ownerRecord.decision === "adopt",
   "Receipt, independently pinned owner decision and adopted head must agree.", "ADOPTION_RECEIPT_INVALID");
+  if (previous) {
+    insist(receipt.scope.baseline_head === previous.head &&
+      (!previous.reviewDigest || receipt.scope.baseline_review_digest === previous.reviewDigest),
+    "Each adoption must begin at the preceding head and exact gap packet.", "ADOPTION_LINEAGE_DISCONTINUITY");
+  }
   const adopted = prefixOf(journal, adoptedHead);
   const original = prefixOf(adopted, receipt.scope.baseline_head);
   const before = baselineFromReview(original, receipt.baseline_review, receipt.scope.baseline_review_digest);
@@ -88,4 +94,36 @@ export function prepareFollowup(journal, file, receiptPin, adoptedHead, ownerRec
   "Earlier acceptance disagrees with its journal events and pinned reviews.", "ADOPTION_RECEIPT_INVALID");
   matchDecision(rebuilt, ownerRecord);
   return after;
+}
+
+const lineageFormat = "rail-adoption-lineage/v1";
+
+/** Store only commitments. The recipient supplies explicitly selected files for each link. */
+export function appendAdoption(lineage, issued) {
+  const first_head = lineage?.first_head ?? issued.receipt.scope.baseline_head;
+  const links = lineage?.links ?? [];
+  insist(links.length < MAX_ADOPTION_LINKS, "Adoption lineage exceeds its link limit.", "ADOPTION_LINEAGE_LIMIT");
+  const { candidate_head: adopted_head } = issued.receipt.scope;
+  return { format: lineageFormat, first_head, links: [...links, { adopted_head,
+    receipt_digest: issued.receipt_digest, owner_record_digest: issued.receipt.owner_record_digest }] };
+}
+
+export function replayLineage(journal, indexFile, indexPin, firstHead, receipts = [], decisions = []) {
+  const lineage = readArtifactFile(indexFile);
+  assertArtifactDigest(lineage, indexPin);
+  insist(fields(lineage, ["format", "first_head", "links"]) && lineage.format === lineageFormat &&
+    lineage.first_head === firstHead && isDigest(firstHead) && Array.isArray(lineage.links) &&
+    lineage.links.length > 0 && lineage.links.length <= MAX_ADOPTION_LINKS &&
+    lineage.links.length === receipts.length && receipts.length === decisions.length,
+  "Supply the anchored lineage and one receipt and decision per link in order.", "ADOPTION_LINEAGE_INVALID");
+  let previous = { head: firstHead }, baseline;
+  for (const [i, link] of lineage.links.entries()) {
+    insist(fields(link, ["adopted_head", "receipt_digest", "owner_record_digest"]) &&
+      Object.values(link).every(isDigest), "Invalid adoption lineage link.", "ADOPTION_LINEAGE_INVALID");
+    const record = readOwnerRecord(decisions[i], link.owner_record_digest);
+    baseline = prepareFollowup(journal, receipts[i], link.receipt_digest, link.adopted_head,
+      record, link.owner_record_digest, previous);
+    previous = { head: link.adopted_head, reviewDigest: digest(baseline.baselineReview) };
+  }
+  return { lineage, baseline };
 }
