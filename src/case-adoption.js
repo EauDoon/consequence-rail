@@ -71,10 +71,15 @@ export function issueAdoption(advance, scope, baselineReview, review, ownerRecor
 /** Independently cross-check the sealed adoption against both replays in the later journal.
  * Fresh follow-up evidence is verified separately. Keeping the receipt does not reverify prior source bytes. */
 export function prepareFollowup(journal, file, receiptPin, adoptedHead, ownerRecord, ownerPin, previous) {
+  const adopted = prefixOf(journal, adoptedHead);
+  return verifyAdoptionAt(adopted, file, receiptPin, ownerRecord, ownerPin, previous).baseline;
+}
+
+export function verifyAdoptionAt(adopted, file, receiptPin, ownerRecord, ownerPin, previous) {
   const receipt = readArtifactFile(file);
   assertArtifactDigest(receipt, receiptPin);
   insist(fields(receipt, ["format","scope","scope_digest","owner_record_digest","baseline_review","review"]) &&
-    receipt.format === receiptFormat && receipt.scope?.candidate_head === adoptedHead &&
+    receipt.format === receiptFormat && receipt.scope?.candidate_head === adopted.state.head &&
     receipt.owner_record_digest === ownerPin && ownerRecord.decision === "adopt",
   "Receipt, independently pinned owner decision and adopted head must agree.", "ADOPTION_RECEIPT_INVALID");
   if (previous) {
@@ -82,7 +87,6 @@ export function prepareFollowup(journal, file, receiptPin, adoptedHead, ownerRec
       (!previous.reviewDigest || receipt.scope.baseline_review_digest === previous.reviewDigest),
     "Each adoption must begin at the preceding head and exact gap packet.", "ADOPTION_LINEAGE_DISCONTINUITY");
   }
-  const adopted = prefixOf(journal, adoptedHead);
   const original = prefixOf(adopted, receipt.scope.baseline_head);
   const before = baselineFromReview(original, receipt.baseline_review, receipt.scope.baseline_review_digest);
   const after = baselineFromReview(adopted, receipt.review, receipt.scope.candidate_review_digest);
@@ -93,7 +97,7 @@ export function prepareFollowup(journal, file, receiptPin, adoptedHead, ownerRec
     digest(receipt.scope) === receipt.scope_digest,
   "Earlier acceptance disagrees with its journal events and pinned reviews.", "ADOPTION_RECEIPT_INVALID");
   matchDecision(rebuilt, ownerRecord);
-  return after;
+  return { baseline: after, scope: rebuilt };
 }
 
 const lineageFormat = "rail-adoption-lineage/v1";

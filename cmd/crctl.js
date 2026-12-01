@@ -102,6 +102,11 @@ Usage:
                      --from-head <first-head> --expect-digest <archive-head> --expect-other-digest <index-digest>
                      --owner-record <original-decision> [--prior-original <file> ...] [--prior-support <file> ...]
                      [--supporting-document <adopted-support> ...] [--out <recovered-receipt>]
+  crctl case audit-withdrawal <archive> <adoption-receipt> [after-original...] --change-id <change-digest>
+                     --from-head <adopted-head> --expect-digest <archive-head> --expect-other-digest <receipt-digest>
+                     --owner-record <original-decision> --expect-owner-digest <decision-digest>
+                     [--prior-original <before-file> ...] [--prior-support <before-document> ...]
+                     [--supporting-document <after-document> ...] [--out <new-audit>]
     These evidence review commands accept --trusted-keys <file>, repeated --predecessor-archive <file> and
     repeated --supporting-document <file> for evidence linked to current approvals.
   crctl case salvage <old-dir> --expect-digest <case-head> --out <external-archive.json>
@@ -376,6 +381,7 @@ async function main() {
 
   if (command === "case") {
     const result = runCase(subcommand, positional.slice(2), options, loadTrust);
+    if (subcommand === "audit-withdrawal" && result.report.status !== "withdrawal_evidence_verified") process.exitCode = 1;
     if (subcommand === "recover-adoption" && result.recovery_status !== "recovered") process.exitCode = 1;
     if (subcommand === "audit" && !result.verified_current_scope) process.exitCode = 1;
     if (["advance", "followup", "lineage"].includes(subcommand) && result.advance.status !== "verified_extension") process.exitCode = 1;

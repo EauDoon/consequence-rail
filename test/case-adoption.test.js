@@ -267,6 +267,18 @@ test("missing unverifiable inputs and counted bundles in one revision require di
   const validId = changes.find(row => row.kind === "bundle_withdrawn").id;
   const partial = decision({ scope_digest: review.scope_digest, change_ids: [validId] });
   refused("adopt", file, priorPacket, original, ...pins, ...ownerFile("partial-mixed.json", partial));
+  const fullRecord = decision({ scope_digest: review.scope_digest, change_ids: changes.map(row => row.id) });
+  const fullOwner = ownerFile("mixed-accepted.json", fullRecord);
+  const receipt = path("mixed-accepted-receipt.json");
+  const issued = ok(0, "adopt", file, priorPacket, original, ...pins, ...fullOwner, "--out", receipt);
+  const auditOut = path("mixed-withdrawal.json");
+  const audit = ok(1, "audit-withdrawal", file, receipt, original, "--change-id", digest(facts),
+    "--expect-digest", closed, "--from-head", closed, "--expect-other-digest", issued.receipt_digest, ...fullOwner,
+    "--prior-original", original, "--prior-original", original, "--prior-original", bad, "--out", auditOut);
+  assert.equal(audit.report.status, "evidence_needed");
+  assert.equal(audit.report.before.source_audit.unverified_archived_inputs[0].code, invalid.code);
+  assert.equal(audit.report.after.source_evidence_verified, true);
+  assert.equal(existsSync(auditOut), false);
 });
 
 test("withdrawn approval is bound to the removal event and the displaced approval's exact evidence", () => {
@@ -314,6 +326,21 @@ test("withdrawn approval is bound to the removal event and the displaced approva
     "--link", "1", "--owner-record", human[1], "--prior-original", projection];
   const recovered = ok(0, ...recovery, "--prior-support", oldDoc, "--supporting-document", newDoc);
   assert.equal(recovered.receipt_digest, issued.receipt_digest);
+  const auditReceipt = save("approval-event-receipt.json", issued.receipt);
+  const auditArgs = ["audit-withdrawal", file, auditReceipt, projection, "--change-id", digest(facts),
+    "--from-head", closed, "--expect-digest", closed, "--expect-other-digest", issued.receipt_digest,
+    ...human, "--prior-original", projection];
+  const historical = ok(0, ...auditArgs, "--prior-support", oldDoc).report;
+  assert.equal(historical.event_type, "assign");
+  assert.deepEqual(historical.change, { ...facts, id: digest(facts) });
+  assert.deepEqual(historical.before.approvals.map(row => row.evidence_digest), [digest(read(oldDoc))]);
+  assert.deepEqual(historical.after.approvals, []);
+  assert.equal(historical.after.head, removedAt);
+  assert.equal(historical.before.head, withdrawal.event.previous);
+  const wrongDocs = ok(1, ...auditArgs, "--prior-support", newDoc, "--supporting-document", newDoc);
+  assert.ok(wrongDocs.report.before.support_gaps.some(row => row.kind === "missing_support"));
+  assert.ok(wrongDocs.report.after.support_gaps.some(row => row.kind === "unexpected_support"));
+  assert.equal(wrongDocs.report_published, false);
   const dest = path("misplaced-support.json");
   const misplaced = ok(1, ...recovery, "--prior-support", newDoc, "--supporting-document", oldDoc, "--out", dest);
   assert.equal(misplaced.recovery_status, "evidence_needed");
@@ -477,4 +504,51 @@ test("recover either indexed receipt from fresh historical evidence, then use it
   refused(...args(1, firstOwner, [original], [original, original, original], { archive: sibling.file, head: sibling.head }), "--out", untouched);
   refused(...args(3, firstOwner, [original], [original]), "--out", untouched);
   assert.equal(existsSync(untouched), false);
+});
+
+test("a restored archive verifies the evidence at each accepted withdrawal revision", () => {
+  const full = decision({ owner: "synthetic-revision-review" }), owner = ownerFile("event-owner.json", full);
+  const receipt = path("event-receipt.json");
+  const accepted = ok(0, ...adoptArgs(candidate, owner, original), "--out", receipt);
+  const restored = path("event-restore");
+  ok(0, "restore", restored, candidate.file, "--expect-digest", candidate.head);
+  const sealed = archive(restored, candidate.head, "event-restored-export.json");
+  const rows = read(sealed).events, changes = oracle(baseline.head, sealed);
+  assert.deepEqual(changes.map(row => row.details.count), [1, 1]);
+  const scopes = ["--from-head", candidate.head, "--expect-digest", candidate.head,
+    "--expect-other-digest", accepted.receipt_digest, ...owner];
+  const file = path("event-evidence.json"), failed = path("failed-event.json");
+  function audit(i, before, after, destination, target = sealed) {
+    return ["audit-withdrawal", target, receipt, ...Array(after).fill(original), ...scopes, "--change-id", changes[i].id,
+      ...Array.from({ length: before }, () => ["--prior-original", original]).flat(), "--out", destination];
+  }
+  // The two reductions have identical quantities but start from three and two copies respectively.
+  for (const [i, count] of [3, 2].entries()) {
+    const dest = i === 0 ? file : path("another-event-evidence.json");
+    const positive = ok(0, ...audit(i, count, count - 1, dest));
+    const report = read(dest), transition = rows[changes[i].revision - 1];
+    assert.deepEqual(positive.report, report);
+    assert.equal(positive.report_digest, digest(report));
+    assert.equal(report.status, "withdrawal_evidence_verified");
+    assert.equal(report.change.id, changes[i].id);
+    assert.equal(report.before.head, transition.event.previous);
+    assert.equal(report.after.head, digest(transition.event));
+    assert.equal(report.before.source_audit.recorded_inputs, count);
+    assert.equal(report.after.source_audit.recorded_inputs, count - 1);
+    assert.equal(report.before.source_audit.current_scan, i !== 0);
+    assert.equal(report.before.source_evidence_verified, true);
+    refused(...audit(i, count, count - 1, dest));
+    assert.equal(digest(read(dest)), positive.report_digest);
+  }
+  const short = ok(1, ...audit(1, 1, 1, failed));
+  assert.equal(short.report.before.source_audit.missing[0].count, 1);
+  assert.equal(short.report.after.source_evidence_verified, true);
+  const swapped = ok(1, ...audit(1, 1, 2, failed));
+  assert.equal(swapped.report.after.source_audit.unexpected[0].count, 1);
+  const other = branch(baseline.file, baseline.head, "event-sibling", [2, 1]);
+  refused("audit-withdrawal", other.file, receipt, original, "--from-head", candidate.head, "--expect-digest", other.head,
+    "--expect-other-digest", accepted.receipt_digest, ...owner, "--change-id", changes[1].id, "--out", failed);
+  refused("audit-withdrawal", sealed, receipt, original, ...scopes, "--change-id", digest("unrelated event"), "--out", failed);
+  refused(...audit(1, 2, 1, join(restored, "audit.json")));
+  assert.equal(existsSync(failed), false);
 });
