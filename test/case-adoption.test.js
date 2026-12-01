@@ -335,6 +335,35 @@ test("withdrawn approval is bound to the removal event and the displaced approva
   assert.equal(proof.reviewed_status, "ready_for_owner");
   assert.ok(misplacedReport.evidence_review.states[0].support_gaps.some(row => row.kind === "missing_support"));
   assert.ok(misplacedReport.evidence_review.states[1].support_gaps.some(row => row.kind === "unexpected_support"));
+  const reviewedOwner = ownerFile("receive-support-owner.json", {
+    format: "rail-reviewed-owner-decision/v1", evidence_digest: proof.evidence_digest, decision_record: explicit,
+  });
+  const reviewedHandoff = path("receive-support-handoff.json");
+  const adopted = ok(0, "adopt-reviewed", ...reviewFlags, "--at-support", beforeRev + "=" + oldDoc,
+    ...reviewedOwner, "--out", reviewedHandoff);
+  const laterDir = path("receive-support-later");
+  ok(0, "restore", laterDir, file, "--expect-digest", closed);
+  const laterOpened = mutate(laterDir, closed, "reopen", "lead", "Recheck active receipt support");
+  const laterScanned = mutate(laterDir, laterOpened, "scan", "desk", projection);
+  const laterHead = mutate(laterDir, laterScanned, "close", "lead", "Active support retained");
+  const laterFile = archive(laterDir, laterHead, "receive-later-active-support.json");
+  const receive = ["receive-reviewed", laterFile, reviewedHandoff, projection, "--from-head", closed,
+    "--expect-digest", laterHead, "--expect-other-digest", adopted.handoff_digest, ...reviewedOwner,
+    "--at-original", beforeRev + "=" + projection, "--at-original", afterRev + "=" + projection,
+    "--adopted-original", projection];
+  const priorSupport = ["--at-support", beforeRev + "=" + oldDoc];
+  const endpointSupport = ["--adopted-support", newDoc];
+  const currentSupport = ["--supporting-document", newDoc];
+  assert.equal(ok(0, ...receive, ...priorSupport, ...endpointSupport, ...currentSupport).reception_status, "received");
+  const noHistorical = ok(1, ...receive, ...endpointSupport, ...currentSupport);
+  assert.equal(noHistorical.reception_status, "prior_evidence_needed");
+  assert.equal(noHistorical.prior_replay.evidence_review.states[0].support_verified, false);
+  const noAdopted = ok(1, ...receive, ...priorSupport, ...currentSupport);
+  assert.equal(noAdopted.reception_status, "prior_evidence_needed");
+  assert.equal(noAdopted.prior_replay.adopted_review.support_verified, false);
+  const noLater = ok(1, ...receive, ...priorSupport, ...endpointSupport);
+  assert.equal(noLater.reception_status, "candidate_not_verified");
+  assert.equal(noLater.review.support_verified, false);
   const auditReceipt = save("approval-event-receipt.json", issued.receipt);
   const auditArgs = ["audit-withdrawal", file, auditReceipt, projection, "--change-id", digest(facts),
     "--from-head", closed, "--expect-digest", closed, "--expect-other-digest", issued.receipt_digest,
@@ -631,4 +660,105 @@ test("a pre-decision scope review closes evidence gaps before an owner-bound ado
   refused("adopt-reviewed", ...args, ...good, ...owner, "--out", handoffFile);
   refused("adopt-reviewed", ...args, ...good, ...owner, "--out", join(restored, "nested.json"));
   assert.equal(existsSync(join(restored, "nested.json")), false);
+});
+
+test("a receiving desk independently replays the reviewed handoff against a later archive", async t => {
+  const events = read(candidate.file).events;
+  const changes = oracle(baseline.head, candidate.file);
+  const revisions = [...new Set(changes.flatMap(change => [change.revision - 1, change.revision]))].sort((a, b) => a - b);
+  const counts = revisions.map(revision => events.slice(0, revision).filter(({ event }) => event.type === "scan")
+    .at(-1).event.data.observations.length);
+  assert.deepEqual(counts, [3, 2, 1]);
+
+  const originalsAt = quantities => quantities.flatMap((count, index) =>
+    Array.from({ length: count }, () => ["--at-original", revisions[index] + "=" + original]).flat());
+  const history = originalsAt(counts);
+  const ready = ok(0, "review-scope", candidate.file, packet, original,
+    ...scopePins(candidate.head), ...history);
+  const record = decision({ owner: "synthetic-receiving-desk", change_ids: changes.map(change => change.id) });
+  const envelope = { format: "rail-reviewed-owner-decision/v1", evidence_digest: ready.evidence_digest,
+    decision_record: record };
+  const owner = ownerFile("receive-owner-envelope.json", envelope);
+  const handoffFile = path("receive-handoff.json");
+  const issued = ok(0, "adopt-reviewed", candidate.file, packet, original,
+    ...scopePins(candidate.head), ...history, ...owner, "--out", handoffFile);
+  const handoff = read(handoffFile);
+  const handoffPin = digest(handoff);
+  assert.equal(handoffPin, issued.handoff_digest);
+  assert.equal(handoff.reviewed_owner_digest, digest(envelope));
+  const adopted = ["--adopted-original", original];
+  const later = branch(candidate.file, candidate.head, "receive-later-restored", [1]);
+  const request = (target, current, prior = history, endpoint = adopted, file = handoffFile, pin = handoffPin, decisionArgs = owner) =>
+    ["receive-reviewed", target.file, file, ...current, "--from-head", candidate.head, "--expect-digest", target.head,
+      "--expect-other-digest", pin, ...decisionArgs, ...prior, ...endpoint];
+  const blocked = path("receive-withheld-output.json");
+
+  await t.test("a clean restored descendant reproduces ordinary gaps and followup", () => {
+    const priorArchive = readFileSync(candidate.file), artifact = readFileSync(handoffFile);
+    const before = readdirSync(later.dir).sort(), destination = path("receive-promoted.json");
+    const received = ok(0, ...request(later, [original]), "--out", destination);
+    assert.equal(received.reception_status, "received");
+    assert.deepEqual(received.prior_replay.evidence_review, ready.evidence_review);
+    assert.deepEqual(received.prior_replay.adopted_review, handoff.receipt.review);
+    assert.deepEqual(read(destination), received.review);
+    assert.equal(digest(received.review), received.review_digest);
+    const fresh = ok(0, "gaps", later.file, original, "--expect-digest", later.head);
+    assert.deepEqual(received.review, fresh.review);
+    const ordinary = ok(0, "followup", later.file, save("receive-inner-receipt.json", handoff.receipt),
+      original, "--from-head", candidate.head, "--expect-digest", later.head,
+      "--expect-other-digest", handoff.receipt_digest, ...ownerFile("receive-inner-owner.json", record));
+    assert.equal(received.review_digest, ordinary.review_digest);
+    assert.deepEqual(received.review, ordinary.review);
+    refused(...request(later, [original]), "--out", destination);
+    const nested = join(later.dir, "receive.json");
+    refused(...request(later, [original]), "--out", nested);
+    assert.equal(existsSync(nested), false);
+    assert.deepEqual(readdirSync(later.dir).sort(), before);
+    assert.deepEqual(readFileSync(handoffFile), artifact);
+    assert.deepEqual(readFileSync(candidate.file), priorArchive);
+  });
+
+  await t.test("historical, adopted and current originals must each be submitted to their own review", () => {
+    const incomplete = ok(1, ...request(later, [original], originalsAt([3, 1, 1])), "--out", blocked);
+    assert.equal(incomplete.reception_status, "prior_evidence_needed");
+    const middle = incomplete.prior_replay.evidence_review.states.find(row => row.revision === revisions[1]);
+    assert.equal(middle.sources_verified, false);
+    assert.equal(middle.missing[0].count, 1);
+    const endpoint = ok(1, ...request(later, [original], history, []), "--out", blocked);
+    assert.equal(endpoint.reception_status, "prior_evidence_needed");
+    assert.equal(endpoint.prior_replay.adopted_review.closeout_verified, false);
+    const current = ok(1, ...request(later, []), "--out", blocked);
+    assert.equal(current.reception_status, "candidate_not_verified");
+    assert.equal(current.review.closeout_verified, false);
+    assert.equal(existsSync(blocked), false);
+  });
+
+  await t.test("a temporary later withdrawal is held even when the current packet verifies", () => {
+    const withdrawn = branch(candidate.file, candidate.head, "receive-later-withdrawal", [2, 1]);
+    const held = ok(1, ...request(withdrawn, [original]), "--out", blocked);
+    assert.equal(held.reception_status, "scope_review_required");
+    assert.equal(held.review.closeout_verified, true);
+    assert.equal(existsSync(blocked), false);
+  });
+
+  await t.test("wrong branches, substituted decisions and internally inconsistent re-pinned handoffs fail before publication", () => {
+    const sibling = branch(baseline.file, baseline.head, "receive-sibling", [2, 1]);
+    refused(...request(sibling, [original]), "--out", blocked);
+    refused(...request(candidate, [original]), "--out", blocked);
+    refused(...request(later, [original], history, adopted, handoffFile, digest("another handoff")), "--out", blocked);
+    const replacement = { ...envelope, decision_record: { ...record, authority_reference: "different authority" } };
+    refused(...request(later, [original], history, adopted, handoffFile, handoffPin,
+      ownerFile("receive-replaced-envelope.json", replacement)), "--out", blocked);
+    const lineage = { ...handoff.lineage, first_head: digest("different anchor") };
+    const receipt = { ...handoff.receipt, owner_record_digest: digest("different decision") };
+    for (const [name, modified] of [
+      ["lineage", { ...handoff, lineage, lineage_digest: digest(lineage) }],
+      ["receipt", { ...handoff, receipt, receipt_digest: digest(receipt) }],
+      ["review", { ...handoff, evidence_digest: digest("missing evidence") }],
+    ]) {
+      const file = save("receive-inconsistent-" + name + ".json", modified);
+      refused(...request(later, [original], history, adopted, file, digest(modified)), "--out", blocked);
+    }
+    assert.equal(existsSync(blocked), false);
+  });
 });

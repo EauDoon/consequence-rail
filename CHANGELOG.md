@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Receive an intact reviewed handoff and original owner envelope on a later archive. Reproduce the historical withdrawal evidence and adopted gap packet, verify the later originals, and publish a new baseline only for a verified extension.
+
 - Verify the evidence for every proposed withdrawal before recording adoption. Owners can bind their decision to the checked review and issue a compatible receipt after the candidate and historical originals pass fresh verification.
 
 - Verify the evidence immediately before and after one accepted withdrawal. A pinned audit names the raw transition and checks both historical inventories and active approval documents, including intermediate withdrawals between equal endpoint counts.

@@ -14,6 +14,8 @@ export const VALUE_FLAGS = Object.freeze({
   "--supporting-document": "supporting-document",
   "--expect-digest": "expect-digest",
   "--from-head": "from-head",
+  "--adopted-original": "adopted-original",
+  "--adopted-support": "adopted-support",
   "--at-original": "at-original",
   "--at-support": "at-support",
   "--change-id": "change-id",
@@ -57,6 +59,7 @@ function acceptsNextValue(flag, value) {
 export const MAX_ADOPTION_LINKS = 16;
 const repeatLimits = new Map([
   ["chain-receipt", MAX_ADOPTION_LINKS], ["chain-decision", MAX_ADOPTION_LINKS],
+  ["adopted-original", MAX_AUDIT_ORIGINALS], ["adopted-support", 256],
   ["at-original", 4096], ["at-support", 4096],
   ["prior-original", MAX_AUDIT_ORIGINALS], ["prior-support", 256],
   ["predecessor-archive", 16], ["supporting-document", 256],

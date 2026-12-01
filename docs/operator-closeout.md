@@ -276,9 +276,42 @@ node cmd/crctl.js case adopt-reviewed candidate.json prior-gaps.json refund.json
   --out reviewed-handoff.json
 ```
 
-On `adopted`, retain the `handoff_digest` independently along with the reviewed handoff and original reviewed decision. The handoff keeps the checked evidence, its pin, the reviewed decision pin, the v1 receipt and a one-link lineage index anchored at the supplied prior head. To use `case followup`, extract the handoff's `receipt` and the reviewed decision's `decision_record` to separate files. Pass their `receipt_digest` and `owner_record_digest` from the pinned handoff. For a longer historical series retain all preceding decisions and receipts. The single-link index covers this adoption. The v1 receipt alone carries the ordinary owner decision binding. Keep the full handoff to retain the pre-decision evidence.
+On `adopted`, retain the `handoff_digest` independently along with the reviewed handoff and original reviewed decision. The handoff keeps the checked evidence, its pin, the reviewed decision pin, the v1 receipt and a one-link lineage index anchored at the supplied prior head. For direct verification of this handoff and its evidence on a later archive, use `case receive-reviewed` below. For compatibility with the ordinary `case followup` command, extract the handoff's `receipt` and the reviewed decision's `decision_record` to separate files. Pass their `receipt_digest` and `owner_record_digest` from the pinned handoff. For a longer historical series retain all preceding decisions and receipts. The single-link index covers this adoption. The v1 receipt alone carries the ordinary owner decision binding. Keep the full handoff to retain the pre-decision evidence.
 
 Missing revision evidence, an incomplete final handoff, a decline or a changed decision binding leaves the output destination untouched. The commands accept up to 4,096 revision-tagged originals and 4,096 revision-tagged support documents per invocation, with a maximum of 192 originals and 256 support documents per state. Historical scan matches can include stale scans after reopen. The commands check submitted multiplicity, recorded receipt commitments and active approval evidence. Human identity, custody of distinct physical copies, reason for the withdrawal and authority remain external. A later loss requires its own review.
+
+## Receive a reviewed handoff into a later baseline
+
+Use `case receive-reviewed` to carry an intact reviewed adoption forward. Retain the separately communicated canonical digests of the entire `rail-reviewed-adoption/v1` handoff and its original `rail-reviewed-owner-decision/v1` envelope. Supply a pinned later archive that contains the adopted head as a strict journal prefix. The adopted archive itself, an earlier archive and a sibling that branches before the adopted head cannot serve as that later archive.
+
+The recipient supplies originals in three groups. Reuse a file across groups when the same submission belongs in more than one group. Each group is checked independently.
+
+| Evidence group | Command inputs |
+|---|---|
+| Every historical state around the accepted withdrawals | `--at-original REVISION=FILE` and `--at-support REVISION=FILE`, as in the original scope review |
+| Final handoff at the adopted head | Repeated `--adopted-original FILE` and `--adopted-support FILE` |
+| Later candidate handoff | Positional originals and repeated `--supporting-document FILE` |
+
+For a withdrawal at revision 10 from two copies to one, suppose the adopted handoff and later candidate each recorded one copy. Run the following command with the registered trust policy and any needed predecessor archives.
+
+```sh
+node cmd/crctl.js case receive-reviewed later.json reviewed-handoff.json refund.json \
+  --from-head ADOPTED_HEAD --expect-digest LATER_HEAD --expect-other-digest HANDOFF_DIGEST \
+  --owner-record reviewed-decision.json --expect-owner-digest REVIEWED_DECISION_DIGEST \
+  --at-original 9=refund.json --at-original 9=refund.json --at-original 10=refund.json \
+  --adopted-original refund.json --out next-baseline.json
+```
+
+The command checks the handoff's receipt, owner bindings and one-link index against the journal. It reproduces the owner's evidence review and the adopted gap packet from the historical inputs. `prior_replay` contains the expected and fresh digests and both reviews. The top-level `review` describes the later endpoint. It can be complete while historical evidence is still missing.
+
+| Reception status | Next action |
+|---|---|
+| `received` | Retain `review_digest` separately. The exclusive output is an ordinary gap packet for the later head, ready for `case advance`. |
+| `prior_evidence_needed` | Inspect `prior_replay.evidence_review.states` and `prior_replay.adopted_review.gaps`. Restore the missing revision or adopted-endpoint evidence, then retry. |
+| `candidate_not_verified` | Inspect the later `review.gaps`, supply the missing current originals or approval documents, and retry. |
+| `scope_review_required` | Inspect the later change IDs in `adoption_scope`. A withdrawal after the adopted head needs a fresh owner decision, including a temporary reduction later restored. |
+
+Only `received` exits 0 and can publish a packet. Holds leave the destination untouched. Changed commitments or complete replays that disagree with their pins are errors. Keep the intake report, reviewed handoff and owner envelope alongside the new baseline if you need to demonstrate how it was received. The gap packet on its own records the later endpoint. The baseline packet preceding the original adoption is checked against its historical journal prefix and pin. Its original files and unrelated earlier adoptions are outside this replay. Owner identity, authority, physical custody of copies and the globally latest branch require independent evidence.
 
 ## Audit the evidence at one accepted withdrawal
 

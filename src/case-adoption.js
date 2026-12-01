@@ -80,7 +80,10 @@ export function prepareFollowup(journal, file, receiptPin, adoptedHead, ownerRec
 }
 
 export function verifyAdoptionAt(adopted, file, receiptPin, ownerRecord, ownerPin, previous) {
-  const receipt = readArtifactFile(file);
+  return verifyAdoptionReceiptAt(adopted, readArtifactFile(file), receiptPin, ownerRecord, ownerPin, previous);
+}
+
+export function verifyAdoptionReceiptAt(adopted, receipt, receiptPin, ownerRecord, ownerPin, previous) {
   assertArtifactDigest(receipt, receiptPin);
   insist(fields(receipt, ["format","scope","scope_digest","owner_record_digest","baseline_review","review"]) &&
     receipt.format === receiptFormat && receipt.scope?.candidate_head === adopted.state.head &&
