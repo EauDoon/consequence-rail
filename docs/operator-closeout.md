@@ -233,6 +233,27 @@ Each unsuccessful status exits 1 and leaves the requested output untouched. Inva
 
 This check covers the selected link. It verifies the order of all indexed heads, but the other links' receipts and decisions still require ordinary lineage review. Earlier scan inventories, superseded supporting records and a later archive's current evidence remain outside this historical receipt. Authentication of owner identity and authority belongs to the independent decision process. The receipt pin commits to canonical JSON and permits equivalent file formatting.
 
+## Audit the evidence at one accepted withdrawal
+
+An adoption can start and finish with one recorded copy yet contain a scan with two copies followed by a scan with one. To check the evidence at that reduction, select its `change_id` from the original decision's `change_ids` and find the matching `id` in the v1 receipt's `scope.changes`. Record the baseline and candidate head pins for your own case. The command's `--from-head` is the **adopted head** identified by `scope.candidate_head`. Supply the archive at that adopted head or a verified descendant.
+
+```sh
+node cmd/crctl.js case audit-withdrawal later.json receipt.json refund.json \
+  --from-head ADOPTED_HEAD --expect-digest ARCHIVE_HEAD --expect-other-digest RECEIPT_DIGEST \
+  --owner-record decision.json --expect-owner-digest DECISION_DIGEST --change-id CHANGE_ID \
+  --prior-original refund.json --prior-original refund.json --out withdrawal-audit.json
+```
+
+Use the registered trust policy. Supply authenticated pins for the archive, receipt and original owner record through your independent channel. The command rebuilds the owner's accepted scope from the archive, locates the exact hashed event, and examines the two adjacent journal states.
+
+- For the state **immediately before** the event, pass each original with `--prior-original` and each active approval document with `--prior-support`.
+- For the state **immediately after** the event, pass the originals positionally and the active approval documents with `--supporting-document`. If a file is required on both sides, supply it to both. Supply the needed predecessor archives for inherited receipt commitments.
+- For a replaced approval, audit the removal event identified in the scope. The old document can be required before that event. The replacement document becomes relevant when its own approval enters the journal.
+
+Read `report.before` and `report.after` for adjacent heads, revisions, scan evidence, retained receipt sources and active approval documents. The selected change gives the event hash and recorded difference. A successful audit has status `withdrawal_evidence_verified`, exits 0 and can exclusively save the path-free report with `--out`. Retain the canonical `report_digest` separately. If evidence is incomplete, the command exits 1, reports the gaps on stdout and leaves the requested destination untouched. A foreign change ID, sibling archive, altered decision or incorrect pin fails verification.
+
+A scan recorded before a reopen can match the supplied historical evidence while the case requires another scan for closeout. Check `source_audit.current_scan` on each side for that distinction. An invalid archived observation has no verifiable original digest. Its removal is visible in the decision scope, but the audit cannot establish the missing bytes or publish a verified report for an inventory containing it. The result covers the two recorded inventories and active approvals around this event. It gives no independent disposition for other changes, the current handoff, the owner's authority, or why the inventory changed.
+
 ## Recover a 2.0.0 journal with an accidental nested export
 
 Version 2.1.0 refuses to create an export, new case, restore or linked successor inside a journal. In 2.0.0 a nested output could succeed and make subsequent case reads fail with `CASE_INTEGRITY`. To recover a previously affected directory, use the independently recorded head and a destination outside the original case.
