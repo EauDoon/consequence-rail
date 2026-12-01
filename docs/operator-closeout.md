@@ -233,6 +233,53 @@ Each unsuccessful status exits 1 and leaves the requested output untouched. Inva
 
 This check covers the selected link. It verifies the order of all indexed heads, but the other links' receipts and decisions still require ordinary lineage review. Earlier scan inventories, superseded supporting records and a later archive's current evidence remain outside this historical receipt. Authentication of owner identity and authority belongs to the independent decision process. The receipt pin commits to canonical JSON and permits equivalent file formatting.
 
+## Verify all proposed withdrawals before recording adoption
+
+Use `case review-scope` when the owner wants to examine the evidence for every withdrawal before deciding. Start from the pinned prior gap packet and candidate archive used by `case advance`. Run the review once with the candidate originals. Its output lists the required journal revisions and missing evidence. For a change at revision 10, supply evidence for journal states 9 and 10, even if their last scan revisions differ. Consecutive changes at 10 and 11 share the state at 10.
+
+Group each historical input with `--at-original REVISION=FILE` or `--at-support REVISION=FILE`. Supply each required bundle occurrence and each active approval document to its own state. The positional originals and `--supporting-document` still verify the final candidate separately. For example, if the only withdrawal is a change from two copies to one at revision 10, run the following command.
+
+```sh
+node cmd/crctl.js case review-scope candidate.json prior-gaps.json refund.json \
+  --from-head PRIOR_HEAD --expect-digest CANDIDATE_HEAD --expect-other-digest PRIOR_PACKET_DIGEST \
+  --at-original 9=refund.json --at-original 9=refund.json --at-original 10=refund.json \
+  --out checked-scope.json
+```
+
+The command derives the complete set of changes from the pinned journal. A file assigned to an unrelated revision is refused. `evidence_needed` identifies the affected state and its missing or unexpected bundles, receipt origins, invalid observations or supporting documents. Restore the missing evidence and retry. A successful `ready_for_owner` result saves the path-free review when requested. Keep its canonical `evidence_digest` separately. `candidate_not_verified` means the final handoff still has gaps. `not_required` means the candidate has no withdrawal requiring adoption.
+
+An owner can now examine the exact states and change IDs, decide outside the CLI, and retain a reviewed decision containing their ordinary v1 decision record. Use the following JSON fields.
+
+```json
+{
+  "format": "rail-reviewed-owner-decision/v1",
+  "evidence_digest": "<canonical digest of checked-scope.json>",
+  "decision_record": {
+    "format": "rail-owner-scope-decision/v1",
+    "scope_digest": "<scope_digest from review-scope>",
+    "decision": "adopt",
+    "change_ids": ["<each exact change ID once>"],
+    "owner": "<accountable owner>",
+    "authority_reference": "<independently established authority>",
+    "rationale": "<reason for accepting these withdrawals>"
+  }
+}
+```
+
+Calculate and independently retain the digest of the **entire reviewed decision**. Supply the same candidate and historical evidence again. The command rechecks the files and binds the new receipt to the ordinary decision inside the envelope.
+
+```sh
+node cmd/crctl.js case adopt-reviewed candidate.json prior-gaps.json refund.json \
+  --from-head PRIOR_HEAD --expect-digest CANDIDATE_HEAD --expect-other-digest PRIOR_PACKET_DIGEST \
+  --at-original 9=refund.json --at-original 9=refund.json --at-original 10=refund.json \
+  --owner-record reviewed-decision.json --expect-owner-digest REVIEWED_DECISION_DIGEST \
+  --out reviewed-handoff.json
+```
+
+On `adopted`, retain the `handoff_digest` independently along with the reviewed handoff and original reviewed decision. The handoff keeps the checked evidence, its pin, the reviewed decision pin, the v1 receipt and a one-link lineage index anchored at the supplied prior head. To use `case followup`, extract the handoff's `receipt` and the reviewed decision's `decision_record` to separate files. Pass their `receipt_digest` and `owner_record_digest` from the pinned handoff. For a longer historical series retain all preceding decisions and receipts. The single-link index covers this adoption. The v1 receipt alone carries the ordinary owner decision binding. Keep the full handoff to retain the pre-decision evidence.
+
+Missing revision evidence, an incomplete final handoff, a decline or a changed decision binding leaves the output destination untouched. The commands accept up to 4,096 revision-tagged originals and 4,096 revision-tagged support documents per invocation, with a maximum of 192 originals and 256 support documents per state. Historical scan matches can include stale scans after reopen. The commands check submitted multiplicity, recorded receipt commitments and active approval evidence. Human identity, custody of distinct physical copies, reason for the withdrawal and authority remain external. A later loss requires its own review.
+
 ## Audit the evidence at one accepted withdrawal
 
 An adoption can start and finish with one recorded copy yet contain a scan with two copies followed by a scan with one. To check the evidence at that reduction, select its `change_id` from the original decision's `change_ids` and find the matching `id` in the v1 receipt's `scope.changes`. Record the baseline and candidate head pins for your own case. The command's `--from-head` is the **adopted head** identified by `scope.candidate_head`. Supply the archive at that adopted head or a verified descendant.

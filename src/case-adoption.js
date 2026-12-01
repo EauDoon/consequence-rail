@@ -38,6 +38,10 @@ export function adoptionScope(assessment, baselinePin, candidatePin) {
 export function readOwnerRecord(file, expected) {
   const record = readArtifactFile(file);
   assertArtifactDigest(record, expected);
+  return validateOwnerRecord(record);
+}
+
+export function validateOwnerRecord(record) {
   const text = value => typeof value === "string" && value.trim().length > 0 && value.length <= 1000 &&
     !/[\p{Cc}\p{Cf}]/u.test(value);
   insist(fields(record, ["format","scope_digest","decision","change_ids","owner","authority_reference","rationale"]) &&

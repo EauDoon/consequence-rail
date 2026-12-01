@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Verify the evidence for every proposed withdrawal before recording adoption. Owners can bind their decision to the checked review and issue a compatible receipt after the candidate and historical originals pass fresh verification.
+
 - Verify the evidence immediately before and after one accepted withdrawal. A pinned audit names the raw transition and checks both historical inventories and active approval documents, including intermediate withdrawals between equal endpoint counts.
 
 - Recover a missing v1 adoption receipt from its independently pinned index and decision. Reverify original bundles and active approval documents for both historical heads, then publish only on an exact receipt digest match.
