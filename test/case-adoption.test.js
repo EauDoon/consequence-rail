@@ -326,6 +326,15 @@ test("withdrawn approval is bound to the removal event and the displaced approva
     "--link", "1", "--owner-record", human[1], "--prior-original", projection];
   const recovered = ok(0, ...recovery, "--prior-support", oldDoc, "--supporting-document", newDoc);
   assert.equal(recovered.receipt_digest, issued.receipt_digest);
+  const beforeRev = facts.revision - 1, afterRev = facts.revision;
+  const reviewFlags = [file, priorPacket, projection, "--from-head", baselineHead, "--expect-digest", closed,
+    "--expect-other-digest", prior.review_digest, "--supporting-document", newDoc,
+    "--at-original", beforeRev + "=" + projection, "--at-original", afterRev + "=" + projection];
+  const proof = ok(0, "review-scope", ...reviewFlags, "--at-support", beforeRev + "=" + oldDoc);
+  const misplacedReport = ok(1, "review-scope", ...reviewFlags, "--at-support", afterRev + "=" + oldDoc);
+  assert.equal(proof.reviewed_status, "ready_for_owner");
+  assert.ok(misplacedReport.evidence_review.states[0].support_gaps.some(row => row.kind === "missing_support"));
+  assert.ok(misplacedReport.evidence_review.states[1].support_gaps.some(row => row.kind === "unexpected_support"));
   const auditReceipt = save("approval-event-receipt.json", issued.receipt);
   const auditArgs = ["audit-withdrawal", file, auditReceipt, projection, "--change-id", digest(facts),
     "--from-head", closed, "--expect-digest", closed, "--expect-other-digest", issued.receipt_digest,
@@ -551,4 +560,75 @@ test("a restored archive verifies the evidence at each accepted withdrawal revis
   refused("audit-withdrawal", sealed, receipt, original, ...scopes, "--change-id", digest("unrelated event"), "--out", failed);
   refused(...audit(1, 2, 1, join(restored, "audit.json")));
   assert.equal(existsSync(failed), false);
+});
+
+test("a pre-decision scope review closes evidence gaps before an owner-bound adoption", () => {
+  const restored = path("predecision-journal");
+  ok(0, "restore", restored, candidate.file, "--expect-digest", candidate.head);
+  const archiveFile = archive(restored, candidate.head, "predecision-archive.json");
+  const changes = oracle(baseline.head, archiveFile), rows = read(archiveFile).events;
+  const revisions = [...new Set(changes.flatMap(change => [change.revision - 1, change.revision]))].sort((a, b) => a - b);
+  const counts = revisions.map(rev => rows.slice(0, rev).filter(row => row.event.type === "scan").at(-1).event.data.observations.length);
+  assert.deepEqual(counts, [3, 2, 1]);
+  const args = [archiveFile, packet, original, ...scopePins(candidate.head)];
+  function at(quantities) {
+    return quantities.flatMap((quantity, i) => Array.from({ length: quantity }, () =>
+      ["--at-original", revisions[i] + "=" + original]).flat());
+  }
+  const short = at([3, 1, 1]), good = at(counts), failed = path("predecision-unpublished.json");
+  const held = ok(1, "review-scope", ...args, ...short, "--out", failed);
+  assert.deepEqual(held.evidence_review.scope.changes, changes);
+  assert.equal(held.evidence_review.states[1].missing[0].count, 1);
+  assert.equal(held.evidence_review.states[1].sources_verified, false);
+  assert.equal(held.artifact_published, false);
+
+  const verifiedFile = path("predecision-review.json");
+  const ready = ok(0, "review-scope", ...args, ...good, "--out", verifiedFile);
+  assert.equal(ready.reviewed_status, "ready_for_owner");
+  assert.deepEqual(ready.evidence_review.states.map(row => row.head), revisions.map(i => rows[i - 1].hash));
+  assert.equal(ready.evidence_digest, digest(read(verifiedFile)));
+  const decisionRecord = decision({ owner: "synthetic-review-desk", change_ids: changes.map(row => row.id) });
+  function envelope(ref = ready.evidence_digest, decision = decisionRecord) {
+    return { format: "rail-reviewed-owner-decision/v1", evidence_digest: ref, decision_record: decision };
+  }
+  const owner = ownerFile("predecision-owner.json", envelope());
+  assert.equal(ok(1, "adopt-reviewed", ...args, ...short, ...owner, "--out", failed).reviewed_status, "evidence_needed");
+  assert.equal(ok(1, "adopt-reviewed", archiveFile, packet, ...scopePins(candidate.head), ...good, ...owner,
+    "--out", failed).reviewed_status, "candidate_not_verified");
+  for (const [name, record] of [
+    ["short", envelope(held.evidence_digest)],
+    ["subset", envelope(ready.evidence_digest, { ...decisionRecord, change_ids: [changes[0].id] })],
+    ["unbound", decisionRecord],
+  ]) refused("adopt-reviewed", ...args, ...good, ...ownerFile(name + "-binding.json", record), "--out", failed);
+  const decline = envelope(ready.evidence_digest, { ...decisionRecord, decision: "decline" });
+  assert.equal(ok(1, "adopt-reviewed", ...args, ...good, ...ownerFile("predecision-decline.json", decline),
+    "--out", failed).reviewed_status, "declined");
+  refused("review-scope", ...args, ...good, "--at-original", "1=" + original, "--out", failed);
+  const sibling = branch(baseline.file, baseline.head, "another-predecision-candidate", [2, 1]);
+  refused("adopt-reviewed", sibling.file, packet, original, ...scopePins(sibling.head), ...good, ...owner, "--out", failed);
+  refused("adopt-reviewed", ...args, ...good, "--owner-record", owner[1], "--expect-owner-digest", digest("wrong owner"),
+    "--out", failed);
+  assert.equal(existsSync(failed), false);
+
+  const handoffFile = path("predecision-handoff.json");
+  const issued = ok(0, "adopt-reviewed", ...args, ...good, ...owner, "--out", handoffFile);
+  assert.equal(issued.handoff_digest, digest(read(handoffFile)));
+  const handoff = issued.handoff;
+  assert.equal(handoff.reviewed_owner_digest, digest(envelope()));
+  assert.equal(handoff.owner_record_digest, digest(decisionRecord));
+  assert.equal(handoff.evidence_digest, ready.evidence_digest);
+  assert.deepEqual(handoff.evidence_review, read(verifiedFile));
+  const inner = ownerFile("predecision-inner.json", decisionRecord);
+  const old = ok(0, ...adoptArgs(candidate, inner, original));
+  assert.deepEqual(handoff.receipt, old.receipt);
+  assert.deepEqual(handoff.lineage, old.lineage);
+  const next = branch(archiveFile, candidate.head, "predecision-later-withdrawal", [2, 1]);
+  const follow = ok(1, "followup", next.file, save("predecision-compatible.json", handoff.receipt),
+    original, "--from-head", candidate.head, "--expect-digest", next.head,
+    "--expect-other-digest", handoff.receipt_digest, ...inner);
+  assert.equal(follow.advance.status, "scope_review_required");
+  assert.deepEqual(follow.adoption_scope.changes, oracle(candidate.head, next.file));
+  refused("adopt-reviewed", ...args, ...good, ...owner, "--out", handoffFile);
+  refused("adopt-reviewed", ...args, ...good, ...owner, "--out", join(restored, "nested.json"));
+  assert.equal(existsSync(join(restored, "nested.json")), false);
 });

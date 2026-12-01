@@ -6,13 +6,16 @@ import { insist } from "./closeout-case.js";
 import { isDigest } from "./reconciliation.js";
 
 function evidenceAt(journal, originals, support, predecessors, trust) {
-  const inspected = inspectRegisteredSources(journal, originals, undefined, predecessors, trust);
+  return stateEvidence(inspectRegisteredSources(journal, originals, undefined, predecessors, trust), support);
+}
+
+export function stateEvidence(inspected, support) {
   const audit = inspected.report;
   const review = buildGapReview(inspected, support);
   // A reopen can make the last recorded scan stale for closeout. Its original files can still be audited.
   const sourcesVerified = audit.scan_evidence_matched &&
     [...audit.historical_receipts, ...audit.inherited_receipts].every(row => row.verified);
-  return { revision: journal.state.revision, head: journal.state.head, source_evidence_verified: sourcesVerified,
+  return { revision: inspected.state.revision, head: inspected.state.head, source_evidence_verified: sourcesVerified,
     support_verified: review.support_verified, approvals: review.approvals,
     support_gaps: review.gaps.filter(row => ["missing_support", "invalid_support", "unexpected_support"].includes(row.kind)),
     source_audit: audit };
