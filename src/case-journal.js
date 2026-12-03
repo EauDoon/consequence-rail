@@ -111,13 +111,19 @@ export function readCase(dir, expected, salvage = false) {
   return { ...journal, ignored_entries: ignored };
 }
 
-export function appendCase(dir, journal, expected, type, actor, data) {
+export function prepareCaseRecord(journal, expected, type, actor, data) {
   const { state, events } = journal;
   assertHead(state, expected);
   const record = makeRecord(state, type, actor, data);
   applyRecord(state, record);
   // Reserve enough space to round-trip every successful change as one bounded archive.
   serializeArtifact(archive([...events, record], state));
+  return record;
+}
+
+export function appendCase(dir, journal, expected, type, actor, data) {
+  const { state } = journal;
+  const record = prepareCaseRecord(journal, expected, type, actor, data);
   // All writers on a given head contend for exactly the same exclusive file.
   writeExclusiveArtifactText(join(dir, revisionFile(state.revision)), compact(record));
   return state;
