@@ -73,6 +73,9 @@ Usage:
   crctl recovery-preflight verify-many <file>... [--at <ISO timestamp>] [--json]
   crctl case open <dir> <case-id> <manifest> <actor> [--trusted-keys <file>]
   crctl case scan <dir> <actor> [artifact...] --expect-digest <head> [--trusted-keys <file>]
+  crctl case preview-scan <dir> <actor> <original>... --expect-digest <head> [--trusted-keys <file>] [--out <new-plan>]
+  crctl case apply-scan <dir> <actor> <plan> <original>... --expect-digest <head>
+                     --expect-other-digest <plan-digest> [--trusted-keys <file>]
   crctl case queue|status|history <dir> [--expect-digest <head>]
   crctl case assign <dir> <actor> <issue> <owner> --expect-digest <head>
   crctl case propose <dir> <owner> <issue> <evidence.json> <reason> --expect-digest <head>

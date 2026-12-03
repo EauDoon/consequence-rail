@@ -12,6 +12,7 @@ import { auditWithdrawal } from "./case-withdrawal-audit.js";
 import { receiveReviewed } from "./case-reviewed-reception.js";
 import { recoverAdoption } from "./case-adoption-recovery.js";
 import { usage } from "./cli-args.js";
+import { reviewedScan } from "./case-scan-review.js";
 
 const gapFlags = ["expect-digest", "trusted-keys", "predecessor-archive", "supporting-document", "out"];
 const transitionFlags = [...gapFlags, "expect-other-digest", "from-head"];
@@ -21,6 +22,8 @@ const commands = {
   open: [4, 4, ["trusted-keys"]],
   continue: [3, 3, ["expect-digest"]],
   scan: [2, 66, ["expect-digest", "trusted-keys"]],
+  "preview-scan": [2, 66, ["expect-digest", "trusted-keys", "out"]],
+  "apply-scan": [3, 67, ["expect-digest", "expect-other-digest", "trusted-keys"]],
   assign: [4, 4, ["expect-digest"]],
   propose: [5, 5, ["expect-digest"]],
   decide: [5, 5, ["expect-digest"]],
@@ -201,11 +204,15 @@ export function runCase(command, args, options, loadTrust) {
   insist(expected === state.head, "A matching --expect-digest is required for case changes.", "CASE_HEAD_MISMATCH");
   let data;
   switch (command) {
-    case "scan": {
+    case "scan":
+    case "preview-scan":
+    case "apply-scan": {
       const trust = loadTrust(options), profile = pinnedTrust(trust);
       insist(digest(profile) === digest(state.trust), "Supply the case's registered trust policy.", "CASE_TRUST_MISMATCH");
-      data = { trust: profile, observations: verifyObservations(args.slice(2), {
+      const files = args.slice(command === "apply-scan" ? 3 : 2);
+      data = { trust: profile, observations: verifyObservations(files, {
         trustedKeys: trust.rail, trustedConnectorKeys: trust.connector }) };
+      if (command !== "scan") return reviewedScan(command, dir, journal, actor, data, options, args[2]);
       break;
     }
     case "assign": data = { issue, owner: argument }; break;
