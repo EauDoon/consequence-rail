@@ -14,6 +14,28 @@ node cmd/crctl.js case queue april-close
 
 Registration captures the entire manifest and the normalized digest and profile of the verification keys. Each scan must use the registered trust policy. Omitting the keys at registration selects the built-in public demo profile. A scan verifies up to 64 files using the existing receipt and audit verifiers. An empty scan lists missing expected actions. The queue includes the latest one-scan reconciliation, the change since the preceding inventory and any previously observed competing receipts. A successful scan records its findings even when they prevent closure. Inspect `ready_to_close` for that decision.
 
+## Review a replacement scan before recording it
+
+A scan replaces the entire input list. A desk can go from three submissions of the same refund bundle to one and still have a reconciled case with an empty exception queue. Use `preview-scan` to see that change before the journal advances. Supply the independently retained open case head, the intended operator label and the complete proposed list of one to 64 originals. Use the registered trust policy on both commands. Choose a new plan file outside all case directories.
+
+```sh
+node cmd/crctl.js case preview-scan april-close analyst refund.json \
+  --expect-digest HEAD --out proposed-scan.json
+```
+
+Each `inventory` row names an action digest and a bundle digest and gives their recorded `before` and proposed `after` quantities. A row with counts 3 and 1 means the replacement scan will record two fewer submissions. Review `before.issues`, `after.issues` and `issue_delta` for assignments or decisions the scan will keep, clear or invalidate. `before.current_scan` distinguishes the last recorded inventory from a current scan after reopening. An earlier unreadable or unverifiable input appears by index and verification error in `before.invalid_inputs`. Such a row has no verified bundle digest. `after.ready_to_close` shows the projected result of the ordinary closeout rules.
+
+Retain the printed `plan_digest` independently. After reviewing the plan, pass the same complete list in the same order. Paths can move if their verified contents are equivalent. The CLI reads the originals again, recomputes the prospective impact and checks the retained plan and its pin before appending one ordinary scan revision.
+
+```sh
+node cmd/crctl.js case apply-scan april-close analyst proposed-scan.json refund.json \
+  --expect-digest HEAD --expect-other-digest PLAN_DIGEST
+```
+
+A changed head, changed actor, altered plan or different observation sequence requires a fresh preview. A closed case must be explicitly reopened. Empty and unverifiable submissions cannot produce a reviewed plan. Ordinary `case scan` remains available to record intake failures. Two confirmations against the same head can publish at most one revision. After an interrupted response, read the current case history and locate the independently retained base head. Compare the next event’s previous head, operator label and recorded observations with the plan before retrying.
+
+Keep the plan and its independent digest with the returned head if the review step matters to the receiving desk. An exported journal records the native scan event and can be restored using the existing archive format. The plan gives counts of recorded submissions. Physical copies, operator identity and permission to remove evidence require independent records.
+
 ## Investigate and decide
 
 The queue lists mandatory defects first. Missing actions, unexpected actions, invalid files, missing audit data, incorrect assurance, disallowed outcomes, pin mismatches and competing receipts prevent closeout. Correct the source or collection and rescan. Each scan replaces the input list. Once the case has observed two verified receipts for one expected action, it retains the conflicting commitments across future scans and successors. An operator cannot select a winner within this case. Upstream replacement of expectations calls for an independently registered case. Keep the original for review.
