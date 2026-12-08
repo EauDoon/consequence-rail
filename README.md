@@ -15,7 +15,16 @@ Before an action runs, Consequence Rail checks that a specific remedy is reserve
 **Using an AI assistant?** Copy this prompt:
 
 ```text
-Help me try Consequence Rail (https://github.com/EauDoon/consequence-rail) with its synthetic refund example. First check which local tools and permissions you actually have. Adapt the steps to my environment before saving any reusable instructions; if you can't run Node, give me commands to run myself. Suggest the workflow when I ask to verify a synthetic action receipt or rehearse a bounded remedy, not for ordinary questions or real transactions. If auto-selection isn't supported, let me ask for “Consequence Rail” by name. Don't enable an authorizer, connect live systems or perform external actions.
+Help me try the synthetic refund example in Consequence Rail:
+https://github.com/EauDoon/consequence-rail
+
+Check my tools and permissions. Adapt the steps to my environment before
+saving reusable instructions. If you can't run Node, give me commands.
+
+Suggest this workflow for a synthetic receipt check or remedy rehearsal,
+not routine questions or real transactions. If auto-selection isn't
+available, let me ask for “Consequence Rail” by name. Don't enable an
+authorizer, connect live systems or perform external actions.
 ```
 
 **Run it yourself:** From a checkout with Node.js 20 or newer, run the duplicate-refund example. No third-party runtime packages are needed.
