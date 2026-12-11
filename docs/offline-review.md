@@ -162,6 +162,14 @@ attention counts. Counts include each successfully verified file, including
 duplicates; invalid files contribute only to failure counts. `attention_required`
 describes recorded histories, while `review_required` identifies differing
 receipts. Attention alone does not change verification exit status.
+
+For a count of actions, use `action_summary`. It groups verified files by
+action digest and counts one outcome per action with a single receipt digest.
+Copies of a bundle and audit/receipt views of the same receipt count once.
+An action with competing receipts counts in `conflicting_actions` and has no
+assigned outcome, even when both receipts report the same outcome. Invalid
+files stay in the file-level failure counts. The three action outcome counts
+plus the conflicting count add up to `verified_actions`.
 Both settlement and recovery `verify-many` reports include `failure_counts`:
 one entry per failure code, counting invalid input files rather than distinct
 bundles. This is independent of recorded outcomes and qualification.
