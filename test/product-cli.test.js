@@ -11,6 +11,39 @@ import { digest } from "../src/canonical.js";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = args => spawnSync(process.execPath, [join(root, "cmd/crctl.js"), ...args], { cwd: root, encoding: "utf8", timeout: 10000 });
 
+test("settlement batch counts actions once and withholds conflicting receipts", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "rail-action-count-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const settled = join(dir, "settled.json");
+  const compensated = join(dir, "compensated.json");
+  writeFileSync(settled, JSON.stringify((await runRefundDemo()).bundle));
+  writeFileSync(compensated, JSON.stringify((await runRefundDemo({ fault: "duplicate" })).bundle));
+  const repeated = cli(["bundle", "verify-many", settled, settled]);
+  assert.equal(repeated.status, 0, repeated.stderr);
+  const repeatedReport = JSON.parse(repeated.stdout);
+  assert.equal(repeatedReport.outcome_counts.settled, 2);
+  assert.deepEqual(repeatedReport.action_summary, {
+    verified_actions: 1, conflicting_actions: 0, outcome_counts: { settled: 1, compensated: 0, disputed: 0 },
+  });
+  const conflict = cli(["bundle", "verify-many", settled, compensated, settled, join(dir, "missing.json")]);
+  assert.equal(conflict.status, 1);
+  const report = JSON.parse(conflict.stdout);
+  assert.equal(report.failed, 1);
+  assert.deepEqual(report.action_summary, {
+    verified_actions: 1, conflicting_actions: 1, outcome_counts: { settled: 0, compensated: 0, disputed: 0 },
+  });
+  assert.equal(report.differing_receipts.length, 1);
+  const receipt = join(dir, "receipt.json");
+  const inventory = join(dir, "inventory.json");
+  assert.equal(cli(["bundle", "receipt", settled, "--out", receipt]).status, 0);
+  assert.equal(cli(["demo", "inventory", "--out", inventory]).status, 0);
+  const mixed = cli(["bundle", "verify-many", receipt, settled, inventory, "--allow-receipt-profile"]);
+  assert.equal(mixed.status, 0, mixed.stderr);
+  assert.deepEqual(JSON.parse(mixed.stdout).action_summary, {
+    verified_actions: 2, conflicting_actions: 0, outcome_counts: { settled: 2, compensated: 0, disputed: 0 },
+  });
+});
+
 test("review exports verified JSON and Markdown without overwriting or creating failed reports", async t => {
   const dir = mkdtempSync(join(tmpdir(), "rail-report-export-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
