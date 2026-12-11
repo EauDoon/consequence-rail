@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Settlement batch reports now count distinct verified actions by outcome and list conflicting actions separately from file-level counts.
+
 - Preview a replacement scan against the pinned open case, inspect counted submissions and exception changes, then confirm the retained plan before appending a native scan revision.
 
 - Receive an intact reviewed handoff and original owner envelope on a later archive. Reproduce the historical withdrawal evidence and adopted gap packet, verify the later originals, and publish a new baseline only for a verified extension.

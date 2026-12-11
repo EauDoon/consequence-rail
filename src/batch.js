@@ -44,12 +44,19 @@ export function verifyArtifactFiles(paths, options = {}) {
     .map(([action_digest, rows]) => ({ action_digest, files: rows.map(row => row.file), receipt_digests: [...new Set(rows.map(row => row.receipt_digest))] }));
   const duplicates = [...byBundle].filter(([, rows]) => rows.length > 1)
     .map(([bundle_digest, rows]) => ({ bundle_digest, files: rows.map(row => row.file) }));
+  const actionOutcomes = { settled: 0, compensated: 0, disputed: 0 };
+  const conflictingActions = new Set(differing_receipts.map(group => group.action_digest));
+  for (const [actionDigest, rows] of byAction) {
+    if (!conflictingActions.has(actionDigest)) actionOutcomes[rows[0].outcome]++;
+  }
   const verified = results.filter(item => item.valid);
   const counts = field => Object.fromEntries([...new Set(verified.map(row => row[field]))]
     .map(value => [value, verified.filter(row => row[field] === value).length]));
   const attentionCount = verified.filter(row => row.attention_required).length;
   return { ...batchResult(results), duplicates, differing_receipts, review_required: differing_receipts.length > 0,
     outcome_counts: counts("outcome"), assurance_counts: counts("assurance_mode"),
+    action_summary: { verified_actions: byAction.size, conflicting_actions: conflictingActions.size,
+      outcome_counts: actionOutcomes },
     ...(allowReceipts ? { profile_counts: counts("profile") } : {}),
     attention_count: attentionCount, attention_required: attentionCount > 0, unique_bundle_count: byBundle.size,
     collection_limitation: "Different receipts for one action require review; this report cannot choose the authoritative settlement." };
