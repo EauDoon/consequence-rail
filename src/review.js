@@ -1,5 +1,6 @@
 import { deepClone, digest } from "./canonical.js";
 import { verifyBundle } from "./verify.js";
+import { RailError } from "./errors.js";
 
 /** Produce the existing receipt profile, preserving signed artifacts unchanged. */
 export function receiptBundle(input, options = {}) {
@@ -115,8 +116,16 @@ export function reviewBundle(input, options = {}) {
 export function compareBundles(leftInput, rightInput, options = {}) {
   const leftBundle = deepClone(leftInput);
   const rightBundle = deepClone(rightInput);
-  const left = reviewBundle(leftBundle, options);
-  const right = reviewBundle(rightBundle, options);
+  function reviewSide(bundle, side) {
+    try {
+      return reviewBundle(bundle, options);
+    } catch (error) {
+      if (!(error instanceof RailError) || error.code !== "BUNDLE_TAMPERED") throw error;
+      throw new RailError(error.code, error.message, { ...error.details, comparison_side: side });
+    }
+  }
+  const left = reviewSide(leftBundle, "left");
+  const right = reviewSide(rightBundle, "right");
   const fields = ["profile", "verification_scope", "action_digest", "action_class", "outcome", "assurance_mode",
     "bypass_possible", "recourse_final_status", "closed_at", "event_count", "evidence_count", "event_chain_head"];
   const sameReceipt = digest(leftBundle.settlement_receipt) === digest(rightBundle.settlement_receipt);

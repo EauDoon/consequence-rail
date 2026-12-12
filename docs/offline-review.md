@@ -265,5 +265,10 @@ digest error names the affected `comparison_side`. Check the first path or
 its pin for `left` and the second for `right`. The original error code stays
 the same. These input errors occur before any time check.
 
+If the paths point to different report types, `comparison_side` also tells
+you which file to replace. Use two settlement bundles with `bundle compare`
+or two saved drills with `recovery-preflight compare`. A report type error
+carries no `checked_at` time.
+
 About 1 digest in 64 begins with `-`; pass it as the next argument or as
 `--expect-digest=<digest>`. Every value flag accepts the `--name=value` form.
