@@ -178,6 +178,12 @@ fails. Only verified rows report `remaining_validity_ms`. Without `--at`,
 both the instant and those durations are null. The instant records the
 operator's request and does not imply that any drill passed.
 
+Each verified row includes `failed_checks`. An empty list means every
+recorded check passed. A missing checkpoint fails both `checkpoint_present`
+and `checkpoint_intact`, while a mismatched checkpoint fails only the latter.
+Rows that could not be verified omit the list. Use `qualification` to
+interpret the drill result, even when the file itself verified.
+
 Recovery `verify-many` detects identical bundle copies and differing signed drill
 attestations for the same action. Results retain action class, recovery class and
 coverage digest so differing scope is visible. Differing drills set

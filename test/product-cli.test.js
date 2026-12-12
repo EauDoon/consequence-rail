@@ -143,6 +143,7 @@ test("recovery batches count one action per agreed drill and explain contested c
   assert.equal(repeated.action_summary.qualification_counts.QUALIFIED_EXACT, 1);
   const expired = run(1, "verify-many", good, "--at", bundle.drill_attestation.expires_at);
   assert.equal(expired.action_summary.verified_actions, 0);
+  assert.equal("failed_checks" in expired.results[0], false);
   for (const paths of [[missed, failed], [failed, missed, failed], [good, missed, join(dir, "missing")]]) {
     const batch = run(1, "verify-many", ...paths);
     assert.equal(batch.review_required, true);
@@ -264,6 +265,15 @@ test("recovery review distinguishes an absent checkpoint from a recorded mismatc
   assert.deepEqual(same.check_changes, []);
   assert.deepEqual(same.left_review, { qualification: "QUALIFIED_EXACT", failed_checks: [] });
   assert.deepEqual(same.right_review, same.left_review);
+  const mixed = cli(["recovery-preflight", "verify-many", absent, mismatch, healthy, absent, join(dir, "missing.json")]);
+  assert.equal(mixed.status, 1);
+  const batch = JSON.parse(mixed.stdout);
+  assert.equal(batch.passed, 4);
+  assert.equal(batch.failed, 1);
+  assert.deepEqual(batch.results.slice(0, 4).map(row => row.failed_checks),
+    [["checkpoint_present", "checkpoint_intact"], ["checkpoint_intact"], [], ["checkpoint_present", "checkpoint_intact"]]);
+  assert.equal("failed_checks" in batch.results[4], false);
+  assert.doesNotMatch(mixed.stdout, /"checkpoint_state"|"baseline_state"/);
   for (const file of files) {
     const review = cli(["recovery-preflight", "review", file, "--json"]);
     assert.equal(review.status, 0, review.stderr);

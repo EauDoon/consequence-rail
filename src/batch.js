@@ -96,6 +96,7 @@ export function verifyRecoveryFiles(paths, options = {}) {
     try {
       const result = reviewRecovery(readArtifactFile(file), options);
       return { file, valid: true, bundle_digest: result.bundle_digest, qualification: result.qualification,
+        failed_checks: result.failed_checks,
         action_digest: result.action_digest, action_class: result.action_class, recovery_class: result.recovery_class,
         coverage_digest: result.coverage_digest, attestation_digest: result.attestation_digest,
         freshness_checked: result.freshness_checked, current: result.current, expires_at: result.expires_at,
