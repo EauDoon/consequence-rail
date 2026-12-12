@@ -185,6 +185,30 @@ test("demo find can match the exact result separately from words in the descript
   }
 });
 
+test("demo find can scope matches to a scenario without matching descriptions", () => {
+  const run = (...args) => spawnSync(process.execPath, [repoPath("cmd", "crctl.js"), "demo", ...args], {
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  const ticket = JSON.parse(run("list").stdout).scenarios.find(row => row.name === "ticket");
+  const broad = JSON.parse(run("find", "ticket", "--json").stdout);
+  assert.ok(broad.matches.some(row => row.scenario === "plan"));
+  const exact = run("find", "--scenario", "TiCkEt", "--json");
+  assert.equal(exact.status, 0, exact.stderr);
+  const { case_count, matches } = JSON.parse(exact.stdout);
+  assert.equal(case_count, ticket.faults.length);
+  assert.deepEqual(matches.map(row => row.fault), ticket.faults.map(row => row.name));
+  assert.ok(matches.every(row => row.scenario === "ticket"));
+  assert.equal(run("find", "--scenario=ticket", "--result", "committed").stdout, "0 matching exercises\n");
+  assert.match(run("find", "ticket", "--scenario", "plan", "--result", "committed").stdout, /demo plan --commit/);
+  for (const args of [["find", "--scenario"], ["find", "--scenario", "  "], ["list", "--scenario", "plan"],
+    ["find", "--scenario", "plan", "--scenario", "ticket"]]) {
+    const bad = run(...args);
+    assert.equal(bad.status, 1);
+    assert.equal(JSON.parse(bad.stderr).code, "USAGE_INVALID");
+  }
+});
+
 test("crctl demo plan runs both modes", () => {
   for (const [args, state] of [[[], "unwound"], [["--commit"], "committed"]]) {
     const result = spawnSync(process.execPath, [repoPath("cmd", "crctl.js"), "demo", "plan", ...args, "--json"], {
