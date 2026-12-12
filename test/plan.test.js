@@ -136,6 +136,33 @@ test("offline validation checks the plan reference in a v0.3 proposal", async ()
   }
 });
 
+test("demo find lists both plan modes with the command and result for each", () => {
+  const find = (...args) => {
+    const result = spawnSync(process.execPath, [repoPath("cmd", "crctl.js"), "demo", "find", ...args], {
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const text = find("plan");
+  const { case_count, matches } = JSON.parse(find("PLAN", "--json"));
+  assert.equal(case_count, 2);
+  for (const [mode, option, state, comments] of [
+    ["unwind", "", "unwound", 0],
+    ["commit", " --commit", "committed", 3],
+  ]) {
+    const row = matches.find((match) => match.mode === mode);
+    assert.equal(row.command, "node ./cmd/crctl.js demo plan" + option);
+    assert.deepEqual(row.expected, { plan_state: state, active_comments: comments });
+    assert.equal(row.result, state);
+    assert.ok(text.includes("plan / " + mode + " (" + state + ")"));
+    assert.ok(text.includes(row.command));
+    assert.deepEqual(JSON.parse(find("plan", state, "--json")).matches, [row]);
+  }
+  assert.equal(JSON.parse(find("plan", "inventory", "--json")).case_count, 0);
+});
+
 test("crctl demo plan runs both modes", () => {
   for (const [args, state] of [[[], "unwound"], [["--commit"], "committed"]]) {
     const result = spawnSync(process.execPath, [repoPath("cmd", "crctl.js"), "demo", "plan", ...args, "--json"], {
