@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Recovery batch results show which checks failed in each verified drill, including repeated files.
+
 - Recovery comparisons show each drill's qualification and failed checks, including failures shared by both drills.
 
 - Bundle comparisons show each side's verification scope and attention reasons even when the files match.
