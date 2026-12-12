@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Bundle comparisons show each side's verification scope and attention reasons even when the files match.
+
 - Comparing a settlement bundle with a recovery drill now identifies the file of the wrong type for the selected command.
 
 - Bundle and recovery comparisons identify which input could not be read or did not match its recorded digest.
