@@ -429,7 +429,7 @@ async function main() {
         process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       } else {
         const lines = result.matches.map((row) =>
-          `${row.scenario} / ${row.fault} (${row.result})\n  ${row.purpose}\n  ${row.command}`);
+          `${row.scenario} / ${row.mode ?? row.fault} (${row.result})\n  ${row.purpose}\n  ${row.command}`);
         process.stdout.write(`${result.case_count} matching exercises\n${lines.join("\n")}${lines.length ? "\n" : ""}`);
       }
       return;

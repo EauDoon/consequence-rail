@@ -54,6 +54,11 @@ bundle_verification: pass
 
 The connector created a duplicate. The rail used the reserved remedy to void it, then verified that only one synthetic refund remained. Try `node ./cmd/crctl.js demo irreversible` to see the opposite result: a synthetic email action is refused because it has no bounded undo.
 
+Run `node ./cmd/crctl.js demo find plan` to see both plan commands.
+The default unwinds two ticket comments in reverse order. The `--commit`
+option keeps all three comments. Use `demo find plan committed --json`
+to see the expected result without running the plan.
+
 ## Test the remedy before allowing an action
 
 If policy requires a recovery drill, the rail also checks that fresh, trusted evidence covers the exact action. In the example below, a permit is refused before the drill and issued afterward.
