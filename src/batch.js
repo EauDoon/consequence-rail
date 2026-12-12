@@ -101,7 +101,9 @@ export function verifyRecoveryFiles(paths, options = {}) {
         freshness_checked: result.freshness_checked, current: result.current, expires_at: result.expires_at,
         remaining_validity_ms: result.remaining_validity_ms };
     } catch (error) {
-      return { file, valid: false, code: error instanceof RailError ? error.code : "VERIFICATION_FAILED" };
+      const code = error instanceof RailError ? error.code : "VERIFICATION_FAILED";
+      return { file, valid: false, code,
+        ...(code === "RECOVERY_ATTESTATION_EXPIRED" ? { freshness_failure: error.details.freshness_failure } : {}) };
     }
   });
   const byAction = new Map(), byBundle = new Map();
