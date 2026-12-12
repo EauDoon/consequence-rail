@@ -58,6 +58,21 @@ function tempFiles(entries) {
   }));
 }
 
+test("timeline distinguishes lifecycle replay on an audit from its receipt", async () => {
+  const paths = tempFiles(await demoPair());
+  const audit = cli(["bundle", "timeline", paths.audit]);
+  const receipt = cli(["bundle", "timeline", paths.receipt]);
+  assert.equal(audit.status, 0, audit.stderr);
+  assert.equal(receipt.status, 0, receipt.stderr);
+  assert.match(audit.stdout, /^semantics: verified$/m);
+  assert.doesNotMatch(audit.stdout, /^limitation:/m);
+  assert.match(receipt.stdout, /^semantics: not_requested$/m);
+  assert.match(receipt.stdout, /^limitation: Lifecycle replay requires the original audit bundle\.$/m);
+  const events = audit.stdout.split("timeline:\n")[1];
+  assert.ok(events);
+  assert.equal(receipt.stdout.split("timeline:\n")[1], events);
+});
+
 test("verifySettlementArtifact accepts a receipt only when receipt profiles are allowed", async () => {
   const { audit, receipt } = await demoPair();
   assert.throws(() => verifySettlementArtifact(receipt, trust()), (error) => error.code === "SEMANTIC_INVALID");
