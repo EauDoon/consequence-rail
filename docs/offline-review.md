@@ -156,6 +156,9 @@ the settlement recorded acceptance of this exact attestation and coverage.
 Binding mismatch returns a nonzero CLI status. Matching does not reproduce
 live reservation status, implementation measurement or permit admission.
 Use `--at` to require drill freshness at an explicit instant.
+The link report records that instant in `checked_at` and the time then
+remaining on the drill in `remaining_validity_ms`. Both fields are `null`
+when you omit `--at`. A saved report describes the specified instant only.
 
 ## Verify a collection of drills
 
