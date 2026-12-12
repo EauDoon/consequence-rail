@@ -114,7 +114,9 @@ export function linkRecovery(settlementInput, recoveryInput, options = {}) {
     .some(event => event.payload.attestation_digest === drill.attestation_digest && event.payload.coverage_digest === drill.coverage_digest);
   return { valid: true, settlement_bundle_digest: review.bundle_digest, recovery_bundle_digest: drill.bundle_digest,
     settlement_verification_scope: review.verification_scope, qualification: drill.qualification,
-    freshness_checked: drill.freshness_checked, bindings, bindings_match: Object.values(bindings).every(Boolean),
+    freshness_checked: drill.freshness_checked, checked_at: drill.checked_at,
+    remaining_validity_ms: drill.remaining_validity_ms,
+    bindings, bindings_match: Object.values(bindings).every(Boolean),
     acceptance_event_recorded: accepted,
     limitations: ["Matching artifact bindings do not reproduce live connector status or implementation measurement.",
       "A recorded acceptance event is signed history, not current admission or execution authority.",
