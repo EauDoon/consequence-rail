@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Text output for refund, inventory and ticket demos shows recourse reservations, recourse status checks and remedy status checks alongside execution counts.
+
 - CLI help and typo suggestions now list only the assurance modes that run the refund, inventory and ticket demos.
 
 - Markdown reviews now identify the CLI's public demo default without claiming the reader supplied a file. Direct library reports describe the caller's inputs.

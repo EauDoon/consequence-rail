@@ -107,6 +107,32 @@ test("crctl lists valid names when a demo fault is unknown", () => {
   );
 });
 
+test("demo text distinguishes execution, reservation and remedy lookups", () => {
+  for (const demo of ["refund", "inventory", "ticket"]) {
+    for (const [fault, outcome, lookups] of [
+      ["none", "settled", 0],
+      ["duplicate", "compensated", 0],
+      ["remedy-lost-response-after-commit", "compensated", 1],
+      ["remedy-lost-response-before-commit", "disputed", 1],
+    ]) {
+      const args = ["demo", demo, "--fault", fault];
+      const text = runCli("crctl.js", args);
+      const json = runCli("crctl.js", [...args, "--json"]);
+      assert.equal(text.status, 0, text.stderr);
+      assert.equal(json.status, 0, json.stderr);
+      const lines = Object.fromEntries(text.stdout.trim().split("\n").map((line) => line.split(": ")));
+      const summary = JSON.parse(json.stdout);
+      assert.equal(lines.outcome, outcome);
+      assert.equal(lines.remedy_status_calls, String(lookups));
+      for (const field of ["status_calls", "recourse_reservation_calls", "recourse_status_calls",
+        "remedy_calls", "remedy_status_calls"]) {
+        assert.equal(lines[field], String(summary[field]), `${demo} ${fault} ${field}`);
+      }
+      assert.equal(lines.execution_calls, String(summary.execute_calls));
+    }
+  }
+});
+
 test("demo assurance errors suggest only executable modes", () => {
   for (const name of ["refund", "inventory", "ticket"]) {
     const typo = runCli("crctl.js", ["demo", name, "--assurance", "prevented"]);
