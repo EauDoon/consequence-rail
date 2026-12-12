@@ -122,3 +122,46 @@ test("expected-outcome gates keep valid compensated receipts distinct from settl
   assert.equal(cli(["bundle", "verify", file, "--require-outcome", "unknown"]).status, 1);
   assert.equal(cli(["bundle", "review", file, "--require-outcome", "settled"]).status, 1);
 });
+
+test("recovery batches count one action per agreed drill and explain contested checks", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "rail-drill-count-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const [good, missed, failed] = ["none", "fault-not-observed", "remedy-failure"].map(fault => join(dir, fault + ".json"));
+  const bundle = (await runRecoveryPreflightDemo()).bundle;
+  writeFileSync(good, JSON.stringify(bundle));
+  writeFileSync(missed, JSON.stringify((await runRecoveryPreflightDemo({ fault: "fault-not-observed" })).bundle));
+  writeFileSync(failed, JSON.stringify((await runRecoveryPreflightDemo({ fault: "remedy-failure" })).bundle));
+  function run(status, ...args) {
+    const result = cli(["recovery-preflight", ...args]);
+    assert.equal(result.status, status, result.stderr);
+    return JSON.parse(result.stdout);
+  }
+  const repeated = run(0, "verify-many", good, good);
+  assert.equal(repeated.qualification_counts.QUALIFIED_EXACT, 2);
+  assert.equal(repeated.action_summary.verified_actions, 1);
+  assert.equal(repeated.action_summary.qualification_counts.QUALIFIED_EXACT, 1);
+  const expired = run(1, "verify-many", good, "--at", bundle.drill_attestation.expires_at);
+  assert.equal(expired.action_summary.verified_actions, 0);
+  for (const paths of [[missed, failed], [failed, missed, failed], [good, missed, join(dir, "missing")]]) {
+    const batch = run(1, "verify-many", ...paths);
+    assert.equal(batch.review_required, true);
+    assert.deepEqual(batch.action_summary, {
+      verified_actions: 1, conflicting_actions: 1,
+      qualification_counts: { QUALIFIED_EXACT: 0, REVIEW_COMPENSATED: 0, NOT_QUALIFIED: 0, NOT_TESTABLE_LOCAL: 0 },
+    });
+  }
+  const same = run(0, "compare", missed, missed);
+  assert.equal(same.same_attestation, true);
+  assert.deepEqual(same.check_changes, []);
+  const comparison = run(0, "compare", missed, failed);
+  assert.equal(comparison.same_coverage, true);
+  assert.equal(comparison.same_attestation, false);
+  assert.deepEqual(comparison.changes, []);
+  assert.deepEqual(comparison.check_changes, [
+    { field: "fault_observed", left: false, right: true },
+    { field: "oracle_satisfied", left: true, right: false },
+    { field: "exact_state_restored", left: true, right: false },
+  ]);
+  assert.deepEqual(run(0, "compare", failed, missed).check_changes,
+    comparison.check_changes.map(({ field, left, right }) => ({ field, left: right, right: left })));
+});

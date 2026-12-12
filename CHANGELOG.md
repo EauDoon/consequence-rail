@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Recovery batches count distinct actions and withhold conflicting attestations from qualification totals. Comparing drills now identifies changed checks even if the qualification stays the same.
+
 - Settlement batch reports now count distinct verified actions by outcome and list conflicting actions separately from file-level counts.
 
 - Preview a replacement scan against the pinned open case, inspect counted submissions and exception changes, then confirm the retained plan before appending a native scan revision.

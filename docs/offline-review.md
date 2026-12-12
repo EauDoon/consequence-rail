@@ -107,6 +107,11 @@ Structured coverage contents are represented by digests to keep fixture data
 out of reports. `--at` requires both drills to be current at the same instant.
 A difference never selects the authoritative drill or accepts its recovery.
 
+`same_attestation` compares the verified attestation digests. Inspect
+`check_changes` alongside the metadata in `changes`. Two drills can both be
+`NOT_QUALIFIED` for different reasons. The comparison lists only changed
+check names and their left and right boolean values, without fixture states.
+
 ## Compare settlement evidence
 
 `bundle compare` reports added/removed evidence digests, exact ordered manifest
@@ -147,6 +152,12 @@ attestations for the same action. Results retain action class, recovery class an
 coverage digest so differing scope is visible. Differing drills set
 `review_required` and CLI exit 1 even when both artifacts verify. They can be
 legitimate historical drills; this report cannot choose an authoritative one.
+
+`action_summary.qualification_counts` counts each verified action once if
+its files agree on one attestation digest. Different attestations count as
+one conflicting action even if their qualifications match. The qualification
+counts plus `conflicting_actions` add up to `verified_actions`. Rejected files
+contribute to none of these totals. The top-level counts still refer to files.
 
 ## Detect duplicate and competing settlement records
 
