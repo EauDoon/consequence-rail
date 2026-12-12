@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- CLI help and typo suggestions now list only the assurance modes that run the refund, inventory and ticket demos.
+
 - Markdown reviews now identify the CLI's public demo default without claiming the reader supplied a file. Direct library reports describe the caller's inputs.
 
 - Bundle timelines show whether lifecycle semantics were replayed and point receipt readers to the original audit bundle.

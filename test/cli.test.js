@@ -29,7 +29,7 @@ test("crctl help lists commands, faults, and flags", () => {
   assert.match(result.stdout, /--fault <name>/);
   assert.match(result.stdout, /lost-response-after-commit/);
   assert.match(result.stdout, /missing-checkpoint/);
-  assert.match(result.stdout, /enforced, cooperative, observed/);
+  assert.match(result.stdout, /enforced, cooperative \(default: enforced\)/);
   assert.match(result.stdout, /-h, --help/);
 });
 
@@ -86,7 +86,7 @@ test("crctl rejects missing flag values, flag-shaped values, and unknown flags",
   assert.match(stderrJson(unknownName).message, /Unknown flag --typo/);
 });
 
-test("crctl lists valid names when a demo fault or assurance mode is unknown", () => {
+test("crctl lists valid names when a demo fault is unknown", () => {
   const fault = runCli("crctl.js", ["demo", "refund", "--fault", "not-a-fault"]);
   assert.equal(fault.status, 1);
   const faultError = stderrJson(fault);
@@ -105,10 +105,18 @@ test("crctl lists valid names when a demo fault or assurance mode is unknown", (
     stderrJson(recoveryFault).message,
     /Unknown recovery-preflight demo fault 'duplicate'/,
   );
+});
 
-  const assurance = runCli("crctl.js", ["demo", "refund", "--assurance", "prevented"]);
-  assert.equal(assurance.status, 1);
-  assert.match(stderrJson(assurance).message, /Unknown assurance mode 'prevented'/);
+test("demo assurance errors suggest only executable modes", () => {
+  for (const name of ["refund", "inventory", "ticket"]) {
+    const typo = runCli("crctl.js", ["demo", name, "--assurance", "prevented"]);
+    assert.equal(typo.status, 1);
+    assert.equal(stderrJson(typo).code, "USAGE_INVALID");
+    assert.match(stderrJson(typo).message, /Unknown assurance mode 'prevented'\. Expected one of: enforced, cooperative\./);
+    const observed = runCli("crctl.js", ["demo", name, "--assurance", "observed"]);
+    assert.equal(observed.status, 1);
+    assert.equal(stderrJson(observed).code, "MODE_NOT_EXECUTABLE");
+  }
 });
 
 test("crctl maps missing, empty, and invalid JSON files to usage errors", () => {
