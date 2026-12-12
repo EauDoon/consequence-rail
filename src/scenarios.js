@@ -27,6 +27,11 @@ const PURPOSES = {
   "corrupt-checkpoint": "Reject checkpoint digest mismatch.", "fault-not-observed": "Reject a drill that never observed its fault.",
   "not-testable-local": "Disclose that a local exact drill is unavailable.", "out-of-scope": "Reject recovery outside declared scope.",
 };
+const RECOVERY_PURPOSES = {
+  ...PURPOSES,
+  none: "Rehearse reversal of a duplicate refund before issuing a permit.",
+  "remedy-failure": "Reject a drill whose remedy fails.",
+};
 export const DEMO_ASSURANCE_MODES = Object.freeze(["enforced", "cooperative"]);
 
 const scenarios = deepFreeze([
@@ -39,7 +44,7 @@ const scenarios = deepFreeze([
     } })),
   })),
   { name: "recovery-preflight", assurance_modes: [], faults: RECOVERY_DEMO_FAULTS.map((name) => ({
-    name, purpose: name === "remedy-failure" ? "Reject a drill whose remedy fails." : PURPOSES[name], expected: { qualification: name === "none" ? "QUALIFIED_EXACT" :
+    name, purpose: RECOVERY_PURPOSES[name], expected: { qualification: name === "none" ? "QUALIFIED_EXACT" :
       ["not-testable-local", "out-of-scope"].includes(name) ? "NOT_TESTABLE_LOCAL" : "NOT_QUALIFIED" },
   })) },
   { name: "irreversible", assurance_modes: [], faults: [], expected: { admitted: false } },

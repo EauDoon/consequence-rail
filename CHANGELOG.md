@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- `demo find duplicate refund` now includes the preflight reversal drill alongside the refund execution example.
+
 - `demo plan --commit --json` now returns `null` for `comments_before_halt` because the committed plan never halts.
 
 - `demo find --scenario` limits results to one named scenario, even when other descriptions mention its name.

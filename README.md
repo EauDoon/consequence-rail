@@ -76,6 +76,10 @@ as in `demo find duplicate --scenario ticket --result compensated`.
 
 ## Test the remedy before allowing an action
 
+Use `demo find duplicate refund --scenario recovery-preflight` to find the
+synthetic reversal drill. The separate `refund` scenario demonstrates
+compensation after execution.
+
 If policy requires a recovery drill, the rail also checks that fresh, trusted evidence covers the exact action. In the example below, a permit is refused before the drill and issued afterward.
 
 ```text
