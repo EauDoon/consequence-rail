@@ -42,7 +42,9 @@ function trustLine(options) {
   if (typeof configDigest === "string" && /^[A-Za-z0-9_-]{43}$/.test(configDigest)) {
     return `Verified with caller-supplied keys from a trusted-keys file, trust_config_digest \`${configDigest}\`.`;
   }
-  return "Verified with caller-supplied keys. The CLI uses public demonstration keys only.";
+  return options.trustProfile === "public_demo_keys_only"
+    ? "Verified with public demonstration keys only."
+    : "Verified with caller-supplied keys.";
 }
 
 function markdown(title, report, options, fields, details) {
