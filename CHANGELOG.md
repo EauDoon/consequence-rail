@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Recovery comparisons show each drill's qualification and failed checks, including failures shared by both drills.
+
 - Bundle comparisons show each side's verification scope and attention reasons even when the files match.
 
 - Comparing a settlement bundle with a recovery drill now identifies the file of the wrong type for the selected command.
