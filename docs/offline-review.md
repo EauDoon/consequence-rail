@@ -110,6 +110,10 @@ does not mean all recovery-contract fields match. Protocol digest definitions
 are unchanged.
 Structured coverage contents are represented by digests to keep fixture data
 out of reports. `--at` requires both drills to be current at the same instant.
+If a drill fails the time check, the error identifies `comparison_side`
+(`left` or `right`), `checked_at` and `freshness_failure`. Review starts on the
+left and stops at the first failure. A failure on the left gives no result
+for the right.
 A difference never selects the authoritative drill or accepts its recovery.
 
 When saving a comparison, check `freshness_checked` and `checked_at` first.
