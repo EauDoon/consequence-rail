@@ -6,6 +6,7 @@ import { RailError } from "./errors.js";
 
 export const VALUE_FLAGS = Object.freeze({
   "--fault": "fault",
+  "--result": "result",
   "--assurance": "assurance",
   "--out": "out",
   "--at": "at",
