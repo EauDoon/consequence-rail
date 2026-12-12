@@ -204,3 +204,38 @@ test("saved drill comparisons and batches distinguish unchecked, current and exp
   assert.equal(rejected.checked_at, end);
   assert.equal(rejected.freshness_checked_count, 0);
 });
+
+test("recovery review distinguishes an absent checkpoint from a recorded mismatch", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "rail-drill-checkpoint-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const files = [];
+  for (const fault of ["missing-checkpoint", "corrupt-checkpoint", undefined]) {
+    const file = join(dir, (fault ?? "healthy") + ".json");
+    files.push(file);
+    writeFileSync(file, JSON.stringify((await runRecoveryPreflightDemo({ fault })).bundle));
+  }
+  function compare(left, right) {
+    const result = cli(["recovery-preflight", "compare", left, right]);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  }
+  const [absent, mismatch, healthy] = files;
+  const forward = compare(absent, mismatch);
+  assert.equal(forward.same_coverage, true);
+  assert.equal(forward.same_attestation, false);
+  assert.deepEqual(forward.check_changes, [{ field: "checkpoint_present", left: false, right: true }]);
+  assert.deepEqual(compare(mismatch, absent).check_changes, [{ field: "checkpoint_present", left: true, right: false }]);
+  assert.deepEqual(compare(healthy, healthy).check_changes, []);
+  for (const file of files) {
+    const review = cli(["recovery-preflight", "review", file, "--json"]);
+    assert.equal(review.status, 0, review.stderr);
+    const report = JSON.parse(review.stdout);
+    assert.equal(report.checks.checkpoint_present, file !== absent);
+    assert.equal(report.checks.checkpoint_intact, file === healthy);
+    assert.equal(report.qualification, file === healthy ? "QUALIFIED_EXACT" : "NOT_QUALIFIED");
+    assert.doesNotMatch(review.stdout, /"checkpoint_state"|"baseline_state"/);
+    const markdown = cli(["recovery-preflight", "review", file, "--markdown"]);
+    assert.equal(markdown.status, 0, markdown.stderr);
+    assert.ok(markdown.stdout.includes("checkpoint&#95;present: " + (file === absent ? "not satisfied" : "pass")));
+  }
+});
