@@ -134,6 +134,12 @@ verified signer IDs). A receipt projection preserves evidence membership while
 reducing semantic verification. Matching signer IDs do not prove evidence truth
 or equal external trust policies. Neither input is selected as authoritative.
 
+Check `attention_required` even when `changes` is empty. `left_review` and
+`right_review` show the verification scope and attention reasons for each
+input. For example, two identical receipt profiles still report
+`semantics_not_checked` on both sides. The flag is true if either input
+needs attention. It does not change the comparison exit status.
+
 ## Match a drill to a settlement
 
 `crctl recovery-preflight link settlement.json drill.json` independently
