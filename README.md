@@ -59,6 +59,11 @@ The default unwinds two ticket comments in reverse order. The `--commit`
 option keeps all three comments. Use `demo find plan committed --json`
 to see the expected result without running the plan.
 
+In `demo plan --json`, `comments_before_halt` counts the two active
+comments immediately before the halt. With `--commit` the plan never
+halts, so that field is `null`. Read `active_comments` for the final
+count in either mode.
+
 Free-text search also matches words in descriptions, so `committed`
 can find an uncommitted remedy. Use `demo find --result committed`
 to match only the result label. The filter ignores case and combines

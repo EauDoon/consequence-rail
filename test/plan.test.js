@@ -52,8 +52,10 @@ test("halting a plan revokes waiting steps and unwinding undoes held steps last 
 });
 
 test("committing keeps every effect and settles held steps", async () => {
-  const { summary } = await runPlanDemo({ mode: "commit" });
+  const { summary, runtime } = await runPlanDemo({ mode: "commit" });
   assert.equal(summary.plan_state, "committed");
+  assert.equal(runtime.rail.planEvents(PLAN_DEMO_ID).some(event => event.event_type === "PLAN_HALTED"), false);
+  assert.equal(summary.comments_before_halt, null);
   assert.deepEqual(summary.steps.map((step) => step.outcome), ["settled", "settled", "settled"]);
   assert.equal(summary.active_comments, 3);
   assert.equal(summary.bundle_verification, "pass");
@@ -216,6 +218,14 @@ test("crctl demo plan runs both modes", () => {
       timeout: 10_000,
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(JSON.parse(result.stdout).plan_state, state);
+    const summary = JSON.parse(result.stdout);
+    const committed = state === "committed";
+    assert.equal(summary.plan_state, state);
+    assert.equal(summary.comments_before_halt, committed ? null : 2);
+    assert.equal(summary.active_comments, committed ? 3 : 0);
+    assert.equal(summary.kill_switch, committed ? null : "PLAN_HALTED");
+    assert.deepEqual(summary.unwind_order, committed ? [] : [2, 1]);
+    assert.equal(summary.execute_calls, committed ? 3 : 2);
+    assert.equal(summary.remedy_calls, committed ? 0 : 2);
   }
 });
