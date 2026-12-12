@@ -107,6 +107,11 @@ Structured coverage contents are represented by digests to keep fixture data
 out of reports. `--at` requires both drills to be current at the same instant.
 A difference never selects the authoritative drill or accepts its recovery.
 
+When saving a comparison, check `freshness_checked` and `checked_at` first.
+The left and right `remaining_validity_ms` values show how long each drill
+remained valid at that instant. Without `--at`, the instant and both durations
+are null. Expiry is exclusive and an expired drill stops the comparison.
+
 `same_attestation` compares the verified attestation digests. Inspect
 `check_changes` alongside the metadata in `changes`. Two drills can both be
 `NOT_QUALIFIED` for different reasons. The comparison lists only changed
@@ -146,6 +151,11 @@ duplicate copies. `unique_bundle_count` counts distinct verified bundles instead
 verification instant from an omitted check; unchecked never means current.
 Invalid or expired files rejected during verification are excluded from these
 counts and remain visible in `failed` and the individual results.
+
+The batch retains the requested instant in `checked_at` even if every file
+fails. Only verified rows report `remaining_validity_ms`. Without `--at`,
+both the instant and those durations are null. The instant records the
+operator's request and does not imply that any drill passed.
 
 Recovery `verify-many` detects identical bundle copies and differing signed drill
 attestations for the same action. Results retain action class, recovery class and
