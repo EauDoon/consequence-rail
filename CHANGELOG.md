@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- `demo find --result` filters by exact result label, alone or alongside free-text search terms.
+
 - `demo find` lists the unwind and commit plan modes with runnable commands and expected comment counts in JSON.
 
 - Text output for refund, inventory and ticket demos shows recourse reservations, recourse status checks and remedy status checks alongside execution counts.

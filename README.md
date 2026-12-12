@@ -59,6 +59,11 @@ The default unwinds two ticket comments in reverse order. The `--commit`
 option keeps all three comments. Use `demo find plan committed --json`
 to see the expected result without running the plan.
 
+Free-text search also matches words in descriptions, so `committed`
+can find an uncommitted remedy. Use `demo find --result committed`
+to match only the result label. The filter ignores case and combines
+with search terms, as in `demo find inventory --result compensated`.
+
 ## Test the remedy before allowing an action
 
 If policy requires a recovery drill, the rail also checks that fresh, trusted evidence covers the exact action. In the example below, a permit is refused before the drill and issued afterward.
