@@ -156,6 +156,10 @@ duplicate copies. `unique_bundle_count` counts distinct verified bundles instead
 verification instant from an omitted check; unchecked never means current.
 Invalid or expired files rejected during verification are excluded from these
 counts and remain visible in `failed` and the individual results.
+For a file rejected by the time check, `freshness_failure` is `not_yet_valid`
+before the drill or `expired` at and after expiry. Both use the existing
+`RECOVERY_ATTESTATION_EXPIRED` code in `failure_counts`. Other rows omit
+the field, including all reviews without `--at`.
 
 The batch retains the requested instant in `checked_at` even if every file
 fails. Only verified rows report `remaining_validity_ms`. Without `--at`,
