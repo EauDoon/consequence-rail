@@ -4,7 +4,7 @@ import { RailError } from "./errors.js";
 import { digest } from "./canonical.js";
 import { types } from "node:util";
 import { reviewRecovery } from "./recovery-review.js";
-import { assertVerificationTime } from "./recovery-preflight.js";
+import { assertVerificationTime, RECOVERY_QUALIFICATIONS } from "./recovery-preflight.js";
 import { settlementProfileFields } from "./verify.js";
 
 export const MAX_BATCH_FILES = 64;
@@ -118,7 +118,14 @@ export function verifyRecoveryFiles(paths, options = {}) {
   const verified = results.filter(item => item.valid);
   const qualification_counts = Object.fromEntries([...new Set(verified.map(row => row.qualification))]
     .sort().map(value => [value, verified.filter(row => row.qualification === value).length]));
+  const actionQualifications = Object.fromEntries(RECOVERY_QUALIFICATIONS.map(value => [value, 0]));
+  const conflictingActions = new Set(differing_drills.map(group => group.action_digest));
+  for (const [actionDigest, rows] of byAction) {
+    if (!conflictingActions.has(actionDigest)) actionQualifications[rows[0].qualification]++;
+  }
   return { ...batchResult(results), qualification_is_not_admission: true, duplicates, differing_drills,
+    action_summary: { verified_actions: byAction.size, conflicting_actions: conflictingActions.size,
+      qualification_counts: actionQualifications },
     qualification_counts, unique_bundle_count: byBundle.size,
     freshness_checked_count: verified.filter(row => row.freshness_checked).length,
     freshness_unchecked_count: verified.filter(row => !row.freshness_checked).length,
