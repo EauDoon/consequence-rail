@@ -62,7 +62,24 @@ test("all offline report inputs support independent digest pins before report or
     const args = [group, command, left, right, "--expect-digest", leftDigest, "--expect-other-digest"];
     assert.equal(cli([...args, rightDigest]).status, 0);
     const bad = cli([...args, digest({})]); assert.equal(bad.status, 1); assert.equal(bad.stdout, "");
-    assert.equal(JSON.parse(bad.stderr).code, "DIGEST_PIN_MISMATCH");
+    const failure = JSON.parse(bad.stderr);
+    assert.equal(failure.code, "DIGEST_PIN_MISMATCH");
+    assert.equal(failure.comparison_side, command === "compare" ? "right" : undefined);
+    if (command !== "compare") continue;
+    const stale = cli([group, command, left, right, "--expect-digest", digest({})]);
+    assert.equal(stale.status, 1);
+    assert.equal(stale.stdout, "");
+    assert.deepEqual(JSON.parse(stale.stderr), { ...failure, comparison_side: "left" });
+    const missing = join(dir, "missing.json");
+    const single = JSON.parse(cli([group, "review", missing]).stderr);
+    assert.equal(single.code, "USAGE_INVALID");
+    assert.equal(single.comparison_side, undefined);
+    for (const [a, b, side] of [[missing, right, "left"], [left, missing, "right"]]) {
+      const unreadable = cli([group, command, a, b]);
+      assert.equal(unreadable.status, 1);
+      assert.equal(unreadable.stdout, "");
+      assert.deepEqual(JSON.parse(unreadable.stderr), { ...single, comparison_side: side });
+    }
   }
 });
 
