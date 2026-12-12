@@ -168,6 +168,28 @@ test("recovery batches count one action per agreed drill and explain contested c
     comparison.check_changes.map(({ field, left, right }) => ({ field, left: right, right: left })));
 });
 
+test("saved drill links retain the review instant and remaining validity", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "rail-link-window-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const settlement = join(dir, "settlement.json"), drill = join(dir, "drill.json");
+  writeFileSync(settlement, JSON.stringify((await runRefundDemo()).bundle));
+  writeFileSync(drill, JSON.stringify((await runRecoveryPreflightDemo()).bundle));
+  const link = (...extra) => cli(["recovery-preflight", "link", settlement, drill, ...extra]);
+  for (const [at, remaining] of [[null, null], ["2035-01-01T00:00:00.000Z", 300000], ["2035-01-01T00:04:59.999Z", 1]]) {
+    const result = at ? link("--at", at) : link();
+    assert.equal(result.status, 0, result.stderr);
+    const row = JSON.parse(result.stdout);
+    assert.equal(row.bindings_match, true);
+    assert.equal(row.freshness_checked, at !== null);
+    assert.equal(row.checked_at, at);
+    assert.equal(row.remaining_validity_ms, remaining);
+  }
+  const expired = link("--at", "2035-01-01T00:05:00.000Z");
+  assert.equal(expired.status, 1);
+  assert.equal(expired.stdout, "");
+  assert.equal(JSON.parse(expired.stderr).code, "RECOVERY_ATTESTATION_EXPIRED");
+});
+
 test("saved drill comparisons and batches distinguish unchecked, current and expired evidence", async t => {
   const dir = mkdtempSync(join(tmpdir(), "rail-drill-window-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
