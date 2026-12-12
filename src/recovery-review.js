@@ -1,5 +1,6 @@
 import { deepClone, digest } from "./canonical.js";
 import { verifyRecoveryPreflight } from "./recovery-preflight.js";
+import { RailError } from "./errors.js";
 import { reviewBundle } from "./review.js";
 
 /** Diagnose a verified drill using only bound metadata, never raw fixture states. */
@@ -42,7 +43,17 @@ export function reviewRecovery(input, options = {}) {
 /** Compare independently verified coverage without selecting an authoritative drill. */
 export function compareRecovery(leftInput, rightInput, options = {}) {
   const left = deepClone(leftInput), right = deepClone(rightInput);
-  const leftReview = reviewRecovery(left, options), rightReview = reviewRecovery(right, options);
+  function reviewSide(bundle, side) {
+    try {
+      return reviewRecovery(bundle, options);
+    } catch (error) {
+      if (!(error instanceof RailError) || error.code !== "RECOVERY_ATTESTATION_EXPIRED") throw error;
+      throw new RailError(error.code, error.message, {
+        ...error.details, comparison_side: side, checked_at: options.now,
+      });
+    }
+  }
+  const leftReview = reviewSide(left, "left"), rightReview = reviewSide(right, "right");
   const metadata = bundle => {
     const contract = bundle.recovery_contract, attestation = bundle.drill_attestation;
     return { action_digest: contract.action_digest, action_class: contract.action_class,

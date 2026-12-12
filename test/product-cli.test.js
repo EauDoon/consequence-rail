@@ -185,9 +185,23 @@ test("saved drill comparisons and batches distinguish unchecked, current and exp
   assert.deepEqual(compare(left, left, "--at", start), [true, start, 300000, 300000]);
   assert.deepEqual(compare(left, right, "--at", last), [true, last, 1, 1001]);
   assert.deepEqual(compare(right, left, "--at", last), [true, last, 1001, 1]);
-  const expired = cli(["recovery-preflight", "compare", left, right, "--at", end]);
-  assert.equal(expired.status, 1);
-  assert.equal(expired.stdout, "");
+  for (const [a, b, at, side, reason] of [
+    [left, right, end, "left", "expired"], [right, left, end, "right", "expired"],
+    [left, right, start, "right", "not_yet_valid"], [right, left, start, "left", "not_yet_valid"],
+    [left, left, end, "left", "expired"],
+  ]) {
+    const rejected = cli(["recovery-preflight", "compare", a, b, "--at", at]);
+    assert.equal(rejected.status, 1);
+    assert.equal(rejected.stdout, "");
+    const error = JSON.parse(rejected.stderr);
+    assert.equal(error.code, "RECOVERY_ATTESTATION_EXPIRED");
+    assert.equal(error.freshness_failure, reason);
+    assert.equal(error.comparison_side, side);
+    assert.equal(error.checked_at, at);
+  }
+  const badTime = cli(["recovery-preflight", "compare", left, right, "--at", "invalid"]);
+  assert.equal(badTime.status, 1);
+  assert.equal("comparison_side" in JSON.parse(badTime.stderr), false);
   const batch = (...args) => cli(["recovery-preflight", "verify-many", ...args]);
   const unchecked = JSON.parse(batch(left).stdout);
   assert.equal(unchecked.checked_at, null);
