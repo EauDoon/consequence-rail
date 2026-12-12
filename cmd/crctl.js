@@ -647,6 +647,7 @@ async function main() {
       const checked = checkCheckpoint(bundle, checkpoint, trust);
       printReport(settlementMarkdown(bundle, {
         ...settlementTrust(trust),
+        trustProfile: trust.profile.trust_profile,
         ...(trust.supplied ? { trustConfigDigest: trust.profile.trust_config_digest } : {}),
         ...(checked === undefined ? {} : { checkpoint: checked }),
       }), options.out);
@@ -773,6 +774,7 @@ async function main() {
     if (subcommand === "review" && options.markdown) {
       printReport(recoveryMarkdown(bundle, {
         trustedKeys: trust.recovery, requireCurrent: options.at !== undefined, now: options.at ?? null,
+        trustProfile: trust.profile.trust_profile,
         ...(trust.supplied ? { trustConfigDigest: trust.profile.trust_config_digest } : {}),
       }), options.out);
       return;

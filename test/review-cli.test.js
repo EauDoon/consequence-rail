@@ -116,9 +116,11 @@ test("offline CLI supports receipt round-trip, recovery diagnosis, batches and M
   const report = JSON.parse(cli(["recovery-preflight", "review", drill]).stdout);
   assert.equal(report.qualification, "NOT_QUALIFIED"); assert(report.failed_checks.includes("oracle_satisfied"));
   assert.equal(cli(["recovery-preflight", "verify-many", drill, join(dir, "missing.json")]).status, 1);
-  for (const [group, file] of [["bundle", audit], ["recovery-preflight", drill]]) {
+  for (const [group, file] of [["bundle", audit], ["bundle", receipt], ["recovery-preflight", drill]]) {
     const rendered = cli([group, "review", file, "--markdown"]);
     assert.equal(rendered.status, 0); assert.match(rendered.stdout, /^# /); assert.match(rendered.stdout, /## Limits/);
+    assert.match(rendered.stdout, /^Verified with public demonstration keys only\.$/m);
+    assert.doesNotMatch(rendered.stdout, /caller-supplied keys/);
     assert.equal(cli([group, "review", file, "--markdown", "--json"]).status, 1);
   }
 });

@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Markdown reviews now identify the CLI's public demo default without claiming the reader supplied a file. Direct library reports describe the caller's inputs.
+
 - Bundle timelines show whether lifecycle semantics were replayed and point receipt readers to the original audit bundle.
 
 - Recovery batch results show which checks failed in each verified drill, including repeated files.
