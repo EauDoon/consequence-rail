@@ -55,6 +55,9 @@ export function compareRecovery(leftInput, rightInput, options = {}) {
   const before = metadata(left), after = metadata(right);
   return { valid: true, same_bundle: leftReview.bundle_digest === rightReview.bundle_digest,
     same_action: before.action_digest === after.action_digest,
+    same_attestation: leftReview.attestation_digest === rightReview.attestation_digest,
+    check_changes: Object.keys(leftReview.checks).filter(field => leftReview.checks[field] !== rightReview.checks[field])
+      .map(field => ({ field, left: leftReview.checks[field], right: rightReview.checks[field] })),
     same_coverage: leftReview.coverage_digest === rightReview.coverage_digest,
     left_bundle_digest: leftReview.bundle_digest, right_bundle_digest: rightReview.bundle_digest,
     changes: Object.keys(before).filter(field => before[field] !== after[field])
