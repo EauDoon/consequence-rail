@@ -131,6 +131,9 @@ export function compareBundles(leftInput, rightInput, options = {}) {
   const sameReceipt = digest(leftBundle.settlement_receipt) === digest(rightBundle.settlement_receipt);
   return {
     valid: true,
+    attention_required: left.attention_required || right.attention_required,
+    left_review: { verification_scope: left.verification_scope, attention_reasons: left.attention_reasons },
+    right_review: { verification_scope: right.verification_scope, attention_reasons: right.attention_reasons },
     same_bundle: left.bundle_digest === right.bundle_digest,
     same_action: left.action_digest === right.action_digest,
     same_receipt: sameReceipt,

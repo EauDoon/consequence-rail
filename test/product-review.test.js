@@ -45,6 +45,30 @@ test("comparison explains evidence changes separately from receipt projection", 
   assert.throws(() => compareBundles(normal, repaired, trust()));
 });
 
+test("equal bundles retain each side's review scope and attention reasons", async () => {
+  const audit = (await runRefundDemo()).bundle;
+  const receipt = receiptBundle(audit, trust());
+  const compensated = (await runRefundDemo({ fault: "duplicate" })).bundle;
+  const clean = { verification_scope: "integrity_and_lifecycle_semantics", attention_reasons: [] };
+  const limited = { verification_scope: "integrity_only", attention_reasons: ["semantics_not_checked"] };
+  const repaired = { ...clean, attention_reasons: ["compensation_recorded"] };
+  for (const [bundle, expected] of [[audit, clean], [receipt, limited], [compensated, repaired]]) {
+    const report = compareBundles(bundle, bundle, trust());
+    assert.equal(report.same_receipt, true);
+    assert.deepEqual(report.changes, []);
+    assert.deepEqual(report.left_review, expected);
+    assert.deepEqual(report.right_review, expected);
+    assert.equal(report.attention_required, expected.attention_reasons.length > 0);
+  }
+  for (const [left, right, a, b] of [[receipt, audit, limited, clean], [audit, receipt, clean, limited]]) {
+    const report = compareBundles(left, right, trust());
+    assert.equal(report.attention_required, true);
+    assert.deepEqual(report.left_review, a);
+    assert.deepEqual(report.right_review, b);
+    assert.deepEqual(report.changes.map(item => item.field), ["profile", "verification_scope"]);
+  }
+});
+
 test("timing groups recorded dwell by state and leaves terminal duration unknown", async () => {
   const { bundle } = await runRefundDemo({ fault: "remedy-lost-response-after-commit" });
   const report = lifecycleTiming(bundle, trust());
