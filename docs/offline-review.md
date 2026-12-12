@@ -122,9 +122,11 @@ remained valid at that instant. Without `--at`, the instant and both durations
 are null. Expiry is exclusive and an expired drill stops the comparison.
 
 `same_attestation` compares the verified attestation digests. Inspect
-`check_changes` alongside the metadata in `changes`. Two drills can both be
-`NOT_QUALIFIED` for different reasons. The comparison lists only changed
-check names and their left and right boolean values, without fixture states.
+`left_review` and `right_review` for each drill's qualification and list of
+failed checks. For example, a missing checkpoint and a mismatched checkpoint
+both fail `checkpoint_intact`. Only `checkpoint_present` differs in
+`check_changes`. The metadata in `changes` can be identical in that case.
+The comparison omits fixture states.
 
 ## Compare settlement evidence
 

@@ -251,8 +251,19 @@ test("recovery review distinguishes an absent checkpoint from a recorded mismatc
   assert.equal(forward.same_coverage, true);
   assert.equal(forward.same_attestation, false);
   assert.deepEqual(forward.check_changes, [{ field: "checkpoint_present", left: false, right: true }]);
-  assert.deepEqual(compare(mismatch, absent).check_changes, [{ field: "checkpoint_present", left: true, right: false }]);
-  assert.deepEqual(compare(healthy, healthy).check_changes, []);
+  assert.deepEqual(forward.left_review, {
+    qualification: "NOT_QUALIFIED", failed_checks: ["checkpoint_present", "checkpoint_intact"]
+  });
+  assert.deepEqual(forward.right_review, { qualification: "NOT_QUALIFIED", failed_checks: ["checkpoint_intact"] });
+  assert.doesNotMatch(JSON.stringify(forward), /"checkpoint_state"|"baseline_state"/);
+  const reverse = compare(mismatch, absent);
+  assert.deepEqual(reverse.check_changes, [{ field: "checkpoint_present", left: true, right: false }]);
+  assert.deepEqual(reverse.left_review, forward.right_review);
+  assert.deepEqual(reverse.right_review, forward.left_review);
+  const same = compare(healthy, healthy);
+  assert.deepEqual(same.check_changes, []);
+  assert.deepEqual(same.left_review, { qualification: "QUALIFIED_EXACT", failed_checks: [] });
+  assert.deepEqual(same.right_review, same.left_review);
   for (const file of files) {
     const review = cli(["recovery-preflight", "review", file, "--json"]);
     assert.equal(review.status, 0, review.stderr);
