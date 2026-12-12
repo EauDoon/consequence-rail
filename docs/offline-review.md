@@ -260,5 +260,10 @@ For either comparison or recovery linking, that flag pins the first input;
 `--expect-other-digest` pins the second. A mismatch emits no report and creates
 no receipt output. Both files still receive their normal signature/replay
 verification. Digest pins prevent substitution, not untrusted signer acceptance.
+For `bundle compare` and `recovery-preflight compare`, an input read or
+digest error names the affected `comparison_side`. Check the first path or
+its pin for `left` and the second for `right`. The original error code stays
+the same. These input errors occur before any time check.
+
 About 1 digest in 64 begins with `-`; pass it as the next argument or as
 `--expect-digest=<digest>`. Every value flag accepts the `--name=value` form.
