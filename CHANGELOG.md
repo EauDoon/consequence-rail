@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- `demo plan --commit --json` now returns `null` for `comments_before_halt` because the committed plan never halts.
+
 - `demo find --scenario` limits results to one named scenario, even when other descriptions mention its name.
 
 - `demo find --result` filters by exact result label, alone or alongside free-text search terms.

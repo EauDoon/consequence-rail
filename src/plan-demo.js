@@ -59,11 +59,12 @@ export async function runPlanDemo({ mode = "unwind" } = {}) {
   const first = await startPlanStep(runtime, 1);
   const second = await startPlanStep(runtime, 2);
   const third = await startPlanStep(runtime, 3, { run: false });
-  const commentsBeforeHalt = connector.comments.filter((item) => item.status === "active").length;
 
+  let commentsBeforeHalt = null;
   let killSwitch = null;
   let plan;
   if (mode === "unwind") {
+    commentsBeforeHalt = connector.comments.filter((item) => item.status === "active").length;
     rail.haltPlan(PLAN_DEMO_ID, { reason: "OPERATOR_HALT" });
     try {
       await rail.execute(third);
