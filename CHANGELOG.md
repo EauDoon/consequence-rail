@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- `demo find` lists the unwind and commit plan modes with runnable commands and expected comment counts in JSON.
+
 - Text output for refund, inventory and ticket demos shows recourse reservations, recourse status checks and remedy status checks alongside execution counts.
 
 - CLI help and typo suggestions now list only the assurance modes that run the refund, inventory and ticket demos.
