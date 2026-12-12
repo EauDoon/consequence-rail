@@ -48,7 +48,7 @@ function printHelp() {
 
 Usage:
   crctl demo list [--json]
-  crctl demo find <search terms> [--json]
+  crctl demo find [search terms] [--result <label>] [--json]
   crctl demo matrix [all|refund|inventory|ticket|recovery-preflight|irreversible] [--summary] [--json]
   crctl demo inventory [--fault <name>] [--assurance <mode>] [--json] [--out <file>]
   crctl demo refund [--fault <name>] [--assurance <mode>] [--json] [--out <file>]
@@ -145,6 +145,7 @@ Assurance modes for refund, inventory and ticket demos:
   ${DEMO_ASSURANCE_MODES.join(", ")} (default: enforced)
 
 Flags:
+  --result <label>      Match a demo find result exactly, ignoring case (with or without terms)
   --fault <name>        Synthetic fault to inject
   --assurance <mode>    Assurance mode for the refund, inventory and ticket demos
   --json                Print machine-readable JSON
@@ -421,10 +422,12 @@ async function main() {
 
   if (command === "demo") {
     if (subcommand === "find") {
-      assertFlags(options, new Set(["json"]));
+      assertFlags(options, new Set(["json", "result"]));
       const query = positional.slice(2).join(" ").trim();
-      if (!query) throw usage("demo find requires a search term.");
-      const result = findExercises(query);
+      const label = options.result?.trim();
+      if (label === "") throw usage("--result requires a nonblank result label.");
+      if (!query && !label) throw usage("demo find requires a search term or --result.");
+      const result = findExercises(query, label);
       if (options.json) {
         process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       } else {
