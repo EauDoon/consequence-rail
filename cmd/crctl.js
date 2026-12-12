@@ -220,7 +220,10 @@ function printRefund(summary, asJson) {
     `outcome: ${summary.outcome ?? "none"}`,
     `execution_calls: ${summary.execute_calls}`,
     `status_calls: ${summary.status_calls}`,
+    `recourse_reservation_calls: ${summary.recourse_reservation_calls}`,
+    `recourse_status_calls: ${summary.recourse_status_calls}`,
     `remedy_calls: ${summary.remedy_calls}`,
+    `remedy_status_calls: ${summary.remedy_status_calls}`,
     ...(summary.scenario === "synthetic-inventory-allocation"
       ? [
           `active_allocations: ${summary.active_allocations}`,

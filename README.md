@@ -44,7 +44,10 @@ state: CLOSED
 outcome: compensated
 execution_calls: 1
 status_calls: 0
+recourse_reservation_calls: 1
+recourse_status_calls: 4
 remedy_calls: 1
+remedy_status_calls: 0
 active_refunds: 1
 bundle_verification: pass
 ```
