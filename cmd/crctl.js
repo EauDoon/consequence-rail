@@ -705,6 +705,10 @@ async function main() {
           `outcome: ${result.outcome}`,
           `events: ${result.event_count}`,
           `event_chain_head: ${result.event_chain_head}`,
+          `semantics: ${result.semantics.status}`,
+          ...(result.semantics.status === "not_requested"
+            ? ["limitation: Lifecycle replay requires the original audit bundle."]
+            : []),
           ...suppliedProfileLines(trust),
           ...checkpointLines(checked),
           "timeline:",

@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Bundle timelines show whether lifecycle semantics were replayed and point receipt readers to the original audit bundle.
+
 - Recovery batch results show which checks failed in each verified drill, including repeated files.
 
 - Recovery comparisons show each drill's qualification and failed checks, including failures shared by both drills.
