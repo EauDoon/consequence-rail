@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Bundle and recovery comparisons identify which input could not be read or did not match its recorded digest.
+
 - Comparing saved recovery drills now identifies which side failed the time check and the instant used for the comparison.
 
 - Recovery batches distinguish a drill dated after the review instant from one that has already expired. Both still fail the time check with the existing code.

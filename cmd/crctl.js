@@ -282,6 +282,15 @@ function readPinnedArtifact(path, expected) {
   return bundle;
 }
 
+function readComparisonInput(path, expected, side) {
+  try {
+    return readPinnedArtifact(path, expected);
+  } catch (error) {
+    if (!(error instanceof RailError)) throw error;
+    throw new RailError(error.code, error.message, { ...error.details, comparison_side: side });
+  }
+}
+
 // Without --trusted-keys every command trusts the public demonstration keys,
 // exactly as before. With it, only the listed keys are trusted, and the file
 // is loaded and validated before any artifact is read.
@@ -614,7 +623,10 @@ async function main() {
       assertFlags(options, new Set(["json", "expect-digest", "expect-other-digest", "trusted-keys"]));
       if (!target || !positional[3]) throw usage("Bundle comparison requires two files.");
       const trust = loadTrust(options);
-      const result = compareBundles(readPinnedArtifact(target, options["expect-digest"]), readPinnedArtifact(positional[3], options["expect-other-digest"]), settlementTrust(trust));
+      const result = compareBundles(
+        readComparisonInput(target, options["expect-digest"], "left"),
+        readComparisonInput(positional[3], options["expect-other-digest"], "right"),
+        settlementTrust(trust));
       process.stdout.write(`${JSON.stringify({ ...result, ...trust.profile }, null, 2)}\n`);
       return;
     }
@@ -736,9 +748,11 @@ async function main() {
       assertFlags(options, new Set(["json", "at", "expect-digest", "expect-other-digest", "trusted-keys"]));
       if (!target || !positional[3]) throw usage("Recovery comparison requires two files.");
       const trust = loadTrust(options);
-      const result = compareRecovery(readPinnedArtifact(target, options["expect-digest"]), readPinnedArtifact(positional[3], options["expect-other-digest"]), {
-        trustedKeys: trust.recovery, requireCurrent: options.at !== undefined, now: options.at ?? null,
-      });
+      const result = compareRecovery(
+        readComparisonInput(target, options["expect-digest"], "left"),
+        readComparisonInput(positional[3], options["expect-other-digest"], "right"),
+        { trustedKeys: trust.recovery, requireCurrent: options.at !== undefined, now: options.at ?? null },
+      );
       process.stdout.write(`${JSON.stringify({ ...result, ...trust.profile }, null, 2)}\n`);
       return;
     }
