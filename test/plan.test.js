@@ -163,6 +163,28 @@ test("demo find lists both plan modes with the command and result for each", () 
   assert.equal(JSON.parse(find("plan", "inventory", "--json")).case_count, 0);
 });
 
+test("demo find can match the exact result separately from words in the description", () => {
+  const search = (...args) => spawnSync(process.execPath, [repoPath("cmd", "crctl.js"), "demo", "find", ...args], {
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  const broad = JSON.parse(search("committed", "--json").stdout);
+  assert.ok(broad.matches.some(row => row.purpose.includes("uncommitted")));
+  const exact = search("--result", "COMMITTED", "--json");
+  assert.equal(exact.status, 0, exact.stderr);
+  const { case_count, matches } = JSON.parse(exact.stdout);
+  assert.equal(case_count, 1);
+  assert.deepEqual(matches, broad.matches.filter(row => row.result === "committed"));
+  assert.match(search("plan", "--result=committed").stdout, /plan \/ commit \(committed\)/);
+  assert.equal(search("inventory", "--result", "committed").stdout, "0 matching exercises\n");
+  assert.equal(search("--result", "commit").stdout, "0 matching exercises\n");
+  for (const args of [[], ["--result"], ["plan", "--result", "  "], ["--result", "settled", "--result", "disputed"]]) {
+    const bad = search(...args);
+    assert.equal(bad.status, 1);
+    assert.equal(JSON.parse(bad.stderr).code, "USAGE_INVALID");
+  }
+});
+
 test("crctl demo plan runs both modes", () => {
   for (const [args, state] of [[[], "unwound"], [["--commit"], "committed"]]) {
     const result = spawnSync(process.execPath, [repoPath("cmd", "crctl.js"), "demo", "plan", ...args, "--json"], {

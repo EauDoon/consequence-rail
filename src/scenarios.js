@@ -50,7 +50,7 @@ export function scenarioCatalog() {
 }
 
 /** Search declared controls without running a fixture or loading a saved artifact. */
-export function findExercises(query) {
+export function findExercises(query, resultFilter) {
   const terms = query.toLowerCase().trim().split(/\s+/);
   const matches = [];
   for (const scenario of scenarioCatalog().scenarios) {
@@ -80,5 +80,7 @@ export function findExercises(query) {
         command: "node ./cmd/crctl.js demo plan" + (commit ? " --commit" : "") });
     }
   }
-  return { synthetic_only: true, case_count: matches.length, matches };
+  const label = resultFilter?.toLowerCase();
+  const selected = label === undefined ? matches : matches.filter(row => row.result.toLowerCase() === label);
+  return { synthetic_only: true, case_count: selected.length, matches: selected };
 }
