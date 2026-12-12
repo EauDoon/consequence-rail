@@ -98,7 +98,8 @@ export function verifyRecoveryFiles(paths, options = {}) {
       return { file, valid: true, bundle_digest: result.bundle_digest, qualification: result.qualification,
         action_digest: result.action_digest, action_class: result.action_class, recovery_class: result.recovery_class,
         coverage_digest: result.coverage_digest, attestation_digest: result.attestation_digest,
-        freshness_checked: result.freshness_checked, current: result.current, expires_at: result.expires_at };
+        freshness_checked: result.freshness_checked, current: result.current, expires_at: result.expires_at,
+        remaining_validity_ms: result.remaining_validity_ms };
     } catch (error) {
       return { file, valid: false, code: error instanceof RailError ? error.code : "VERIFICATION_FAILED" };
     }
@@ -126,6 +127,7 @@ export function verifyRecoveryFiles(paths, options = {}) {
   return { ...batchResult(results), qualification_is_not_admission: true, duplicates, differing_drills,
     action_summary: { verified_actions: byAction.size, conflicting_actions: conflictingActions.size,
       qualification_counts: actionQualifications },
+    checked_at: options.requireCurrent ? options.now : null,
     qualification_counts, unique_bundle_count: byBundle.size,
     freshness_checked_count: verified.filter(row => row.freshness_checked).length,
     freshness_unchecked_count: verified.filter(row => !row.freshness_checked).length,

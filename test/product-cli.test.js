@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { runRefundDemo } from "../src/demo.js";
 import { runRecoveryPreflightDemo } from "../src/recovery-demo.js";
 import { digest } from "../src/canonical.js";
+import { ManualClock } from "../src/clock.js";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = args => spawnSync(process.execPath, [join(root, "cmd/crctl.js"), ...args], { cwd: root, encoding: "utf8", timeout: 10000 });
 
@@ -164,4 +165,42 @@ test("recovery batches count one action per agreed drill and explain contested c
   ]);
   assert.deepEqual(run(0, "compare", failed, missed).check_changes,
     comparison.check_changes.map(({ field, left, right }) => ({ field, left: right, right: left })));
+});
+
+test("saved drill comparisons and batches distinguish unchecked, current and expired evidence", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "rail-drill-window-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const left = join(dir, "first.json"), right = join(dir, "later.json");
+  const start = "2035-01-01T00:00:00.000Z", last = "2035-01-01T00:04:59.999Z", end = "2035-01-01T00:05:00.000Z";
+  writeFileSync(left, JSON.stringify((await runRecoveryPreflightDemo()).bundle));
+  const clock = new ManualClock("2035-01-01T00:00:01.000Z");
+  writeFileSync(right, JSON.stringify((await runRecoveryPreflightDemo({ clock })).bundle));
+  function compare(a, b, ...extra) {
+    const result = cli(["recovery-preflight", "compare", a, b, ...extra]);
+    assert.equal(result.status, 0, result.stderr);
+    const row = JSON.parse(result.stdout);
+    return [row.freshness_checked, row.checked_at, row.left_remaining_validity_ms, row.right_remaining_validity_ms];
+  }
+  assert.deepEqual(compare(left, left), [false, null, null, null]);
+  assert.deepEqual(compare(left, left, "--at", start), [true, start, 300000, 300000]);
+  assert.deepEqual(compare(left, right, "--at", last), [true, last, 1, 1001]);
+  assert.deepEqual(compare(right, left, "--at", last), [true, last, 1001, 1]);
+  const expired = cli(["recovery-preflight", "compare", left, right, "--at", end]);
+  assert.equal(expired.status, 1);
+  assert.equal(expired.stdout, "");
+  const batch = (...args) => cli(["recovery-preflight", "verify-many", ...args]);
+  const unchecked = JSON.parse(batch(left).stdout);
+  assert.equal(unchecked.checked_at, null);
+  assert.equal(unchecked.results[0].remaining_validity_ms, null);
+  const mixed = batch(left, right, "--at", end);
+  assert.equal(mixed.status, 1);
+  const report = JSON.parse(mixed.stdout);
+  assert.equal(report.checked_at, end);
+  assert.equal(report.failed, 1);
+  assert.equal(report.results[1].remaining_validity_ms, 1000);
+  assert.equal(report.freshness_checked_count, 1);
+  assert.equal(report.action_summary.verified_actions, 1);
+  const rejected = JSON.parse(batch(left, "--at", end).stdout);
+  assert.equal(rejected.checked_at, end);
+  assert.equal(rejected.freshness_checked_count, 0);
 });
