@@ -47,10 +47,11 @@ export function compareRecovery(leftInput, rightInput, options = {}) {
     try {
       return reviewRecovery(bundle, options);
     } catch (error) {
-      if (!(error instanceof RailError) || error.code !== "RECOVERY_ATTESTATION_EXPIRED") throw error;
-      throw new RailError(error.code, error.message, {
-        ...error.details, comparison_side: side, checked_at: options.now,
-      });
+      if (!(error instanceof RailError)) throw error;
+      const details = { ...error.details, comparison_side: side };
+      if (error.code === "RECOVERY_ATTESTATION_EXPIRED") details.checked_at = options.now;
+      else if (error.code !== "RECOVERY_BUNDLE_INVALID") throw error;
+      throw new RailError(error.code, error.message, details);
     }
   }
   const leftReview = reviewSide(left, "left"), rightReview = reviewSide(right, "right");
