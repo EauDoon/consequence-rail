@@ -25,7 +25,7 @@ import { assertArtifactDigest, readArtifactFile, serializeArtifact, writeExclusi
 import { compareBundles, reviewBundle, receiptBundle, evidenceInventory, lifecycleTiming } from "../src/review.js";
 import { reconcileSettlementFiles } from "../src/reconciliation.js";
 import { verifyArtifactFiles, verifyRecoveryFiles } from "../src/batch.js";
-import { findExercises, scenarioCatalog } from "../src/scenarios.js";
+import { DEMO_ASSURANCE_MODES, findExercises, scenarioCatalog } from "../src/scenarios.js";
 import { runScenarioMatrix, summarizeScenarioMatrix } from "../src/scenario-matrix.js";
 import { digest } from "../src/canonical.js";
 import { reviewRecovery, compareRecovery, linkRecovery } from "../src/recovery-review.js";
@@ -141,8 +141,8 @@ Ticket demo faults (a registered non-money action class):
 Recovery-preflight demo faults:
   ${RECOVERY_DEMO_FAULTS.join(", ")}
 
-Assurance modes:
-  ${ASSURANCE_MODES.join(", ")} (refund, inventory and ticket demo default: enforced)
+Assurance modes for refund, inventory and ticket demos:
+  ${DEMO_ASSURANCE_MODES.join(", ")} (default: enforced)
 
 Flags:
   --fault <name>        Synthetic fault to inject
@@ -460,7 +460,7 @@ async function main() {
       }
       if (!ASSURANCE_MODES.includes(assuranceMode)) {
         throw usage(
-          `Unknown assurance mode '${assuranceMode}'. Expected one of: ${ASSURANCE_MODES.join(", ")}.`,
+          `Unknown assurance mode '${assuranceMode}'. Expected one of: ${DEMO_ASSURANCE_MODES.join(", ")}.`,
         );
       }
       const result = await runRefundDemo({ fault, assuranceMode });
@@ -485,7 +485,7 @@ async function main() {
       }
       if (!ASSURANCE_MODES.includes(assuranceMode)) {
         throw usage(
-          `Unknown assurance mode '${assuranceMode}'. Expected one of: ${ASSURANCE_MODES.join(", ")}.`,
+          `Unknown assurance mode '${assuranceMode}'. Expected one of: ${DEMO_ASSURANCE_MODES.join(", ")}.`,
         );
       }
       const result = await runInventoryDemo({ fault, assuranceMode });
@@ -510,7 +510,7 @@ async function main() {
       }
       if (!ASSURANCE_MODES.includes(assuranceMode)) {
         throw usage(
-          `Unknown assurance mode '${assuranceMode}'. Expected one of: ${ASSURANCE_MODES.join(", ")}.`,
+          `Unknown assurance mode '${assuranceMode}'. Expected one of: ${DEMO_ASSURANCE_MODES.join(", ")}.`,
         );
       }
       const result = await runTicketDemo({ fault, assuranceMode });
