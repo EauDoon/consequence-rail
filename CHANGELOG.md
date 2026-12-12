@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- `recovery-preflight link` now reports when freshness was checked and how many milliseconds remained on the drill at that instant.
+
 - `demo find duplicate refund` now includes the preflight reversal drill alongside the refund execution example.
 
 - `demo plan --commit --json` now returns `null` for `comments_before_halt` because the committed plan never halts.
