@@ -72,6 +72,16 @@ test("exercise search combines terms and retains runnable commands", () => {
   assert.equal(findExercises("outside-catalog").case_count, 0);
 });
 
+test("exercise search finds the duplicate refund rehearsal before a permit", () => {
+  const rows = findExercises("duplicate refund", "QUALIFIED_EXACT", "recovery-preflight").matches;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].fault, "none");
+  assert.equal(rows[0].command, "node ./cmd/crctl.js demo recovery-preflight");
+  assert.match(rows[0].purpose, /reversal/);
+  assert.equal(findExercises("duplicate refund", "compensated", "recovery-preflight").case_count, 0);
+  assert.equal(findExercises("duplicate refund", "compensated", "refund").case_count, 1);
+});
+
 test("a different refusal is not a successful irreversible control", () => {
   const result = checkScenarioResult("irreversible", "none", { admitted: false },
     { admitted: false, code: "UNRELATED_FAILURE" });
