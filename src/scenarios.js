@@ -26,9 +26,11 @@ const PURPOSES = {
   "corrupt-checkpoint": "Reject checkpoint digest mismatch.", "fault-not-observed": "Reject a drill that never observed its fault.",
   "not-testable-local": "Disclose that a local exact drill is unavailable.", "out-of-scope": "Reject recovery outside declared scope.",
 };
+export const DEMO_ASSURANCE_MODES = Object.freeze(["enforced", "cooperative"]);
+
 const scenarios = deepFreeze([
   ...[["refund", DEMO_FAULTS], ["inventory", INVENTORY_DEMO_FAULTS], ["ticket", TICKET_DEMO_FAULTS]].map(([name, faults]) => ({
-    name, assurance_modes: ["enforced", "cooperative"], expected_assurance: "enforced",
+    name, assurance_modes: DEMO_ASSURANCE_MODES, expected_assurance: "enforced",
     faults: faults.map((name) => ({ name, purpose: PURPOSES[name], expected: {
       state: name === "action-mutation" ? "PERMITTED" : name === "lost-response-before-commit" ? "FAILED" : "CLOSED",
       outcome: OUTCOMES[name],
