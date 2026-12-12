@@ -1,6 +1,7 @@
 import { deepClone, deepFreeze } from "./canonical.js";
 import { DEMO_FAULTS } from "./demo.js";
 import { INVENTORY_DEMO_FAULTS } from "./inventory-demo.js";
+import { PLAN_DEMO_MODES } from "./plan-demo.js";
 import { RECOVERY_DEMO_FAULTS } from "./recovery-demo.js";
 import { TICKET_DEMO_FAULTS } from "./ticket-demo.js";
 
@@ -65,6 +66,18 @@ export function findExercises(query) {
         matches.push({ scenario: scenario.name, fault: name, purpose, expected, result,
           command: `node ./cmd/crctl.js demo ${scenario.name}${faultFlag}` });
       }
+    }
+  }
+  // Plans have modes rather than injected faults. Keep them out of the fault matrix.
+  for (const mode of PLAN_DEMO_MODES) {
+    const commit = mode === "commit";
+    const purpose = commit ? "Keep all three ticket comments." : "Undo two ticket comments in reverse order.";
+    const result = commit ? "committed" : "unwound";
+    const fields = ["plan", mode, purpose, result].join(" ").toLowerCase();
+    if (terms.every((term) => fields.includes(term))) {
+      matches.push({ scenario: "plan", fault: "none", mode, purpose,
+        expected: { plan_state: result, active_comments: commit ? 3 : 0 }, result,
+        command: "node ./cmd/crctl.js demo plan" + (commit ? " --commit" : "") });
     }
   }
   return { synthetic_only: true, case_count: matches.length, matches };
