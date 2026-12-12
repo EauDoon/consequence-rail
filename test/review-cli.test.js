@@ -83,6 +83,25 @@ test("all offline report inputs support independent digest pins before report or
   }
 });
 
+test("comparisons identify a valid file of the other report type in either position", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rail-comparison-type-"));
+  const audit = join(dir, "audit.json"), drill = join(dir, "drill.json");
+  writeFileSync(audit, JSON.stringify((await runRefundDemo()).bundle));
+  writeFileSync(drill, JSON.stringify((await runRecoveryPreflightDemo()).bundle));
+  for (const [group, correct, other] of [["bundle", audit, drill], ["recovery-preflight", drill, audit]]) {
+    assert.equal(cli([group, "compare", correct, correct]).status, 0);
+    const single = JSON.parse(cli([group, "review", other]).stderr);
+    assert.equal(single.comparison_side, undefined);
+    assert.equal(single.checked_at, undefined);
+    for (const [a, b, side] of [[other, correct, "left"], [correct, other, "right"], [other, other, "left"]]) {
+      const result = cli([group, "compare", a, b]);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      assert.deepEqual(JSON.parse(result.stderr), { ...single, comparison_side: side });
+    }
+  }
+});
+
 test("offline CLI supports receipt round-trip, recovery diagnosis, batches and Markdown", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rail-review-flow-"));
   const audit = join(dir, "audit.json"), receipt = join(dir, "receipt.json"), drill = join(dir, "drill.json");
