@@ -203,6 +203,19 @@ test("saved drill comparisons and batches distinguish unchecked, current and exp
   const rejected = JSON.parse(batch(left, "--at", end).stdout);
   assert.equal(rejected.checked_at, end);
   assert.equal(rejected.freshness_checked_count, 0);
+  assert.equal(rejected.results[0].freshness_failure, "expired");
+
+  const early = batch(right, left, join(dir, "missing.json"), "--at", start);
+  assert.equal(early.status, 1);
+  const atStart = JSON.parse(early.stdout);
+  assert.equal(atStart.results[0].code, "RECOVERY_ATTESTATION_EXPIRED");
+  assert.equal(atStart.results[0].freshness_failure, "not_yet_valid");
+  assert.equal(atStart.results[1].remaining_validity_ms, 300000);
+  assert.equal(atStart.passed, 1);
+  assert.equal(atStart.failure_counts.RECOVERY_ATTESTATION_EXPIRED, 1);
+  for (const row of [atStart.results[1], atStart.results[2], unchecked.results[0]]) {
+    assert.equal("freshness_failure" in row, false);
+  }
 });
 
 test("recovery review distinguishes an absent checkpoint from a recorded mismatch", async t => {

@@ -698,11 +698,12 @@ export function verifyRecoveryPreflight(
   );
 
   if (requireCurrent) {
+    const start = new Date(attestation.drilled_at).getTime();
     assert(
-      nowMilliseconds >= new Date(attestation.drilled_at).getTime() &&
-        nowMilliseconds < new Date(attestation.expires_at).getTime(),
+      nowMilliseconds >= start && nowMilliseconds < new Date(attestation.expires_at).getTime(),
       "RECOVERY_ATTESTATION_EXPIRED",
       "RecoveryDrillAttestation is not current.",
+      { freshness_failure: nowMilliseconds < start ? "not_yet_valid" : "expired" },
     );
   }
 
