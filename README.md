@@ -64,6 +64,11 @@ can find an uncommitted remedy. Use `demo find --result committed`
 to match only the result label. The filter ignores case and combines
 with search terms, as in `demo find inventory --result compensated`.
 
+Searching for `ticket` also finds plans that mention ticket comments.
+Use `demo find --scenario ticket` to list only ticket exercises.
+The scenario name is case-insensitive. You can combine filters and words,
+as in `demo find duplicate --scenario ticket --result compensated`.
+
 ## Test the remedy before allowing an action
 
 If policy requires a recovery drill, the rail also checks that fresh, trusted evidence covers the exact action. In the example below, a permit is refused before the drill and issued afterward.
