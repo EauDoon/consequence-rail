@@ -28,6 +28,11 @@ loader cap. Large exports use compact JSON when indentation would exceed it;
 if compact output is still too large, export fails before creating or changing
 the destination. Signed data is unchanged by whitespace selection.
 
+Run `crctl bundle timeline audit.json` to read the sequence of events. The
+text header reports `semantics: verified` after lifecycle replay. A receipt
+can show the same events with `semantics: not_requested`. Use the original
+audit bundle to replay the lifecycle.
+
 ## Check a bundle against a recorded checkpoint
 
 Record `event_count` and `event_chain_head` from any lifecycle response or
