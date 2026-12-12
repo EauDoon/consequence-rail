@@ -87,6 +87,11 @@ omitted. An explicit instant requires current evidence and reports remaining
 validity; expired evidence fails. Without it, freshness is explicitly unchecked.
 These checks explain the existing qualification, not a new admission decision.
 
+`checkpoint_present` records whether the drill contains a checkpoint state.
+A missing state and a recorded mismatch both fail `checkpoint_intact`.
+Comparing those cases shows the change in presence even when both drills
+remain unqualified. The report omits the state itself.
+
 Recovery review includes a `validity_window` showing contract bounds, maximum
 attestation age, effective lifetime and the constraint(s) that limit expiry.
 `age_at_check_ms` stays null without `--at`. With `--at`, the instant must fall

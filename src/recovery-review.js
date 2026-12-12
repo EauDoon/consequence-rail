@@ -9,6 +9,7 @@ export function reviewRecovery(input, options = {}) {
   const checks = {
     synthetic_fixture: contract.fixture.fidelity === "synthetic",
     locally_testable: trace.local_testable,
+    checkpoint_present: trace.checkpoint_state !== null,
     checkpoint_intact: trace.baseline_state !== null && trace.checkpoint_state !== null &&
       trace.checkpoint_reference_digest === contract.fixture.checkpoint_digest &&
       digest(trace.baseline_state) === contract.fixture.checkpoint_digest && digest(trace.checkpoint_state) === contract.fixture.checkpoint_digest,
