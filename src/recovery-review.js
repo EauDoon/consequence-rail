@@ -54,6 +54,9 @@ export function compareRecovery(leftInput, rightInput, options = {}) {
   };
   const before = metadata(left), after = metadata(right);
   return { valid: true, same_bundle: leftReview.bundle_digest === rightReview.bundle_digest,
+    freshness_checked: leftReview.freshness_checked, checked_at: leftReview.checked_at,
+    left_remaining_validity_ms: leftReview.remaining_validity_ms,
+    right_remaining_validity_ms: rightReview.remaining_validity_ms,
     same_action: before.action_digest === after.action_digest,
     same_attestation: leftReview.attestation_digest === rightReview.attestation_digest,
     check_changes: Object.keys(leftReview.checks).filter(field => leftReview.checks[field] !== rightReview.checks[field])

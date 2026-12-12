@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Recovery comparisons and batches retain the verification instant and remaining validity of each verified drill. Omitting the instant leaves these values null.
+
 - Recovery batches count distinct actions and withhold conflicting attestations from qualification totals. Comparing drills now identifies changed checks even if the qualification stays the same.
 
 - Settlement batch reports now count distinct verified actions by outcome and list conflicting actions separately from file-level counts.
