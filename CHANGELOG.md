@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Drill reviews and comparisons distinguish a missing checkpoint from a recorded checkpoint that fails the integrity check.
+
 - Recovery comparisons and batches retain the verification instant and remaining validity of each verified drill. Omitting the instant leaves these values null.
 
 - Recovery batches count distinct actions and withhold conflicting attestations from qualification totals. Comparing drills now identifies changed checks even if the qualification stays the same.
