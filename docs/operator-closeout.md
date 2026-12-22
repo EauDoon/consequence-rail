@@ -36,6 +36,16 @@ A changed head, changed actor, altered plan or different observation sequence re
 
 Keep the plan and its independent digest with the returned head if the review step matters to the receiving desk. An exported journal records the native scan event and can be restored using the existing archive format. The plan gives counts of recorded submissions. Physical copies, operator identity and permission to remove evidence require independent records.
 
+## Pick up a queue after a shift
+
+```sh
+node cmd/crctl.js case queue april-close --since-revision 3 --next-for analyst --expect-digest HEAD
+```
+
+Use either option alone or both. `queue_changes` compares issue states at the specified local revision and the current head. It shows opened and cleared issues and the fields that changed on each continuing issue, including assignments and decisions between scans. Check `from_head` against the prior handoff. For intermediate changes that cancel out, read `case history`. The existing `delta` still describes just the latest scan.
+
+`next_steps` lists corrections for the named owner, proposals to submit or revise, and pending proposals from other labels to review. It omits unassigned work, completed issues and stale queues awaiting a scan. Read the full `issues` list for overall status. A label is a planning aid only. This view performs no assignment or decision.
+
 ## Investigate and decide
 
 The queue lists mandatory defects first. Missing actions, unexpected actions, invalid files, missing audit data, incorrect assurance, disallowed outcomes, pin mismatches and competing receipts prevent closeout. Correct the source or collection and rescan. Each scan replaces the input list. Once the case has observed two verified receipts for one expected action, it retains the conflicting commitments across future scans and successors. An operator cannot select a winner within this case. Upstream replacement of expectations calls for an independently registered case. Keep the original for review.

@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- Compare the case queue with a recorded revision and list the next steps for an operator label.
+
 - Compare synthetic plan outcomes step by step with `demo plan --compare` and filter the exercise catalog by exact `--fault` label.
 
 - `recovery-preflight link` now reports when freshness was checked and how many milliseconds remained on the drill at that instant.

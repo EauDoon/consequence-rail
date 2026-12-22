@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { digest } from "./canonical.js";
 import { MAX_BATCH_FILES, verifyArtifactFiles } from "./batch.js";
 import { expectedActions, isDigest, reconcileObservations } from "./reconciliation.js";
@@ -250,4 +251,60 @@ export function caseQueue(state) {
     Number(b.blocking) - Number(a.blocking) || Number(a.status === "approved") - Number(b.status === "approved") ||
     a.id.localeCompare(b.id, "en"));
   return { ...caseStatus(state), issues, delta: state.delta, reconciliation: state.report };
+}
+
+function issueSummary({ id, reason, blocking, owner, status }) {
+  return { id, reason, blocking, owner, status };
+}
+
+function changesSince({ events, state }, value) {
+  const revision = Number(value);
+  insist(/^[1-9][0-9]*$/.test(value) && revision <= state.revision,
+    "Choose a recorded revision of this case.");
+  const before = freshState();
+  for (const record of events.slice(0, revision)) applyRecord(before, record);
+  const result = { from_revision: revision, from_head: before.head, to_revision: state.revision,
+    opened: [], cleared: [], updated: [], unchanged_count: 0 };
+  for (const issue of caseQueue(before).issues) {
+    if (!state.issues.has(issue.id)) result.cleared.push(issueSummary(issue));
+  }
+  for (const issue of caseQueue(state).issues) {
+    const old = before.issues.get(issue.id);
+    if (!old) {
+      result.opened.push(issueSummary(issue));
+      continue;
+    }
+    const keys = new Set([...Object.keys(old), ...Object.keys(issue)]);
+    const fields = [...keys].filter(key => !isDeepStrictEqual(old[key], issue[key])).sort();
+    if (fields.length) result.updated.push({ before: issueSummary(old), after: issueSummary(issue), fields });
+    else result.unchanged_count++;
+  }
+  return result;
+}
+
+function nextSteps(state, issues, actor) {
+  label(actor);
+  if (state.phase !== "open" || state.needs_scan) return [];
+  const steps = [];
+  for (const issue of issues) {
+    let action;
+    if (issue.blocking && issue.owner === actor) action = "correct_and_rescan";
+    else if (!issue.blocking && issue.owner === actor && ["assigned", "rejected"].includes(issue.status)) {
+      action = "propose";
+    } else if (issue.status === "proposed" && issue.proposal.actor.toLowerCase() !== actor.toLowerCase()) {
+      action = "review";
+    }
+    if (action) steps.push({ ...issueSummary(issue), action });
+  }
+  return steps;
+}
+
+export function reviewQueue(journal, since, actor) {
+  const queue = caseQueue(journal.state);
+  if (since !== undefined) queue.queue_changes = changesSince(journal, since);
+  if (actor !== undefined) {
+    queue.next_for = actor;
+    queue.next_steps = nextSteps(journal.state, queue.issues, actor);
+  }
+  return queue;
 }

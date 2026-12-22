@@ -244,3 +244,42 @@ test("a successor references the exact predecessor and repeats verification unde
   assert.equal(reviewed.ready_to_close, true);
   assert.equal(status().head, prior.head);
 });
+
+test("queue compares recorded revisions and routes only the next work for a label", async t => {
+  const { dir, save, manifest, artifact } = await fixture(t, { fault: "duplicate" }, {
+    allowed_outcomes: ["compensated"],
+  });
+  const { workspace, queue, mutate, status } = openCase(dir, manifest);
+  const view = (...flags) => success("case", "queue", workspace, ...flags);
+  const steps = actor => view("--next-for", actor).next_steps.map(row => row.action);
+  mutate("scan", "reader");
+  const missing = queue()[0];
+  assert.deepEqual(steps("alex"), []);
+  mutate("assign", "lead", missing.id, "alex");
+  const pinned = status();
+  assert.deepEqual(steps("alex"), ["correct_and_rescan"]);
+  mutate("scan", "reader", artifact);
+  const issue = queue().find(row => row.reason === "compensation_recorded");
+  mutate("assign", "lead", issue.id, "alex");
+  assert.deepEqual(steps("alex"), ["propose"]);
+  mutate("propose", "alex", issue.id, save("review.json", { reviewed: true }), "Checked");
+  const current = view();
+  const report = view("--since-revision", "3", "--next-for", "peer", "--expect-digest", current.head);
+  assert.equal(report.queue_changes.from_head, pinned.head);
+  assert.deepEqual(report.queue_changes.cleared.map(row => row.id), [missing.id]);
+  assert.deepEqual(report.queue_changes.opened.map(row => row.id), [issue.id]);
+  assert.deepEqual(report.next_steps.map(row => row.action), ["review"]);
+  assert.deepEqual(steps("ALEX"), []);
+  const changes = view("--since-revision", "4").queue_changes;
+  assert.deepEqual(changes.updated[0].fields, ["owner", "proposal", "status"]);
+  assert.equal(changes.updated[0].before.status, "open");
+  assert.equal(changes.updated[0].after.status, "proposed");
+  assert.equal(view("--since-revision", "6").queue_changes.unchanged_count, 1);
+  for (const bad of ["0", "01", "1.5", "7"]) rejected("case", "queue", workspace, "--since-revision", bad);
+  rejected("case", "queue", workspace, "--next-for", "invalid label");
+  rejected("case", "queue", workspace, "--since-revision", "3", "--expect-digest", pinned.head);
+  assert.deepEqual(view(), current);
+  mutate("decide", "peer", issue.id, "reject", "More detail needed");
+  assert.deepEqual(steps("alex"), ["propose"]);
+  assert.deepEqual(steps("peer"), []);
+});
