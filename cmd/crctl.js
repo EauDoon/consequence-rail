@@ -48,12 +48,12 @@ function printHelp() {
 
 Usage:
   crctl demo list [--json]
-  crctl demo find [search terms] [--scenario <name>] [--result <label>] [--json]
+  crctl demo find [search terms] [--fault <name>] [--scenario <name>] [--result <label>] [--json]
   crctl demo matrix [all|refund|inventory|ticket|recovery-preflight|irreversible] [--summary] [--json]
   crctl demo inventory [--fault <name>] [--assurance <mode>] [--json] [--out <file>]
   crctl demo refund [--fault <name>] [--assurance <mode>] [--json] [--out <file>]
   crctl demo ticket [--fault <name>] [--assurance <mode>] [--json] [--out <file>]
-  crctl demo plan [--commit] [--json]
+  crctl demo plan [--commit | --compare] [--json]
   crctl demo irreversible [--json]
   crctl demo recovery-preflight [--fault <name>] [--json] [--out <file>]
   crctl bundle verify <file> [--expect-digest <digest>] [--expect-checkpoint <count>:<head>]
@@ -150,6 +150,7 @@ Flags:
   --fault <name>        Synthetic fault to inject
   --assurance <mode>    Assurance mode for the refund, inventory and ticket demos
   --json                Print machine-readable JSON
+  --compare             Plan demo: compare unwind and commit in separate synthetic runs
   --commit              Plan demo: keep the steps instead of halting and unwinding
   --markdown            Print a readable settlement or recovery review
   --out <file>          Write a demo bundle, receipt projection, review report or trust file
@@ -423,14 +424,16 @@ async function main() {
 
   if (command === "demo") {
     if (subcommand === "find") {
-      assertFlags(options, new Set(["json", "scenario", "result"]));
+      assertFlags(options, new Set(["json", "scenario", "result", "fault"]));
       const query = positional.slice(2).join(" ").trim();
       const label = options.result?.trim();
       if (label === "") throw usage("--result requires a nonblank result label.");
       const scenario = options.scenario?.trim();
       if (scenario === "") throw usage("--scenario requires a nonblank scenario name.");
-      if (!query && !label && !scenario) throw usage("demo find requires a search term, --scenario or --result.");
-      const result = findExercises(query, label, scenario);
+      const fault = options.fault?.trim();
+      if (fault === "") throw usage("--fault requires a nonblank fault name.");
+      if (!query && !label && !scenario && !fault) throw usage("demo find requires a search term, --fault, --scenario or --result.");
+      const result = findExercises(query, label, scenario, fault);
       if (options.json) {
         process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       } else {
@@ -534,7 +537,26 @@ async function main() {
     }
     if (subcommand === "plan") {
       requireNoExtra(positional, 2, "demo plan");
-      assertFlags(options, new Set(["commit", "json"]));
+      assertFlags(options, new Set(["commit", "compare", "json"]));
+      if (options.compare) {
+        if (options.commit) throw usage("Choose either --compare or --commit.");
+        const { summary: unwind } = await runPlanDemo({ mode: "unwind" });
+        const { summary: commit } = await runPlanDemo({ mode: "commit" });
+        const steps = unwind.steps.map((item, i) => ({
+          step: item.step, unwind: item, commit: commit.steps[i],
+        }));
+        const comparison = { synthetic_only: true, steps, unwind, commit,
+          additional_comments_if_committed: commit.active_comments - unwind.active_comments };
+        const describe = (item) => item.state + " " + (item.outcome ?? "no receipt");
+        process.stdout.write(options.json ? JSON.stringify(comparison, null, 2) + "\n" : [
+          "Synthetic plan | unwind | commit",
+          ...steps.map(row => "step " + row.step + " | " + describe(row.unwind) + " | " + describe(row.commit)),
+          ...["active_comments", "execute_calls", "remedy_calls", "bundle_verification"]
+            .map(key => [key, unwind[key], commit[key]].join(" | ")),
+          "unwind order: " + unwind.unwind_order.join(", "),
+        ].join("\n") + "\n");
+        return;
+      }
       const { summary } = await runPlanDemo({ mode: options.commit ? "commit" : "unwind" });
       if (options.json) {
         process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
