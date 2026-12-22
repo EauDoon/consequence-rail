@@ -1,6 +1,6 @@
 import { readArtifactFile } from "./artifact-files.js";
 import { digest } from "./canonical.js";
-import { caseQueue, caseStatus, insist, receiptMemory, verifyObservations } from "./closeout-case.js";
+import { caseQueue, reviewQueue, caseStatus, insist, receiptMemory, verifyObservations } from "./closeout-case.js";
 import { appendCase, exportCase, openCase, readCase, restoreCase, writeCaseArtifact } from "./case-journal.js";
 import { demoTrustConfig, parseTrustedKeys } from "./trust-config.js";
 import { inspectRegisteredSources, readRegisteredArchive, MAX_AUDIT_ORIGINALS } from "./case-source-audit.js";
@@ -29,7 +29,7 @@ const commands = {
   decide: [5, 5, ["expect-digest"]],
   close: [3, 3, ["expect-digest"]],
   reopen: [3, 3, ["expect-digest"]],
-  queue: [1, 1, ["expect-digest"]],
+  queue: [1, 1, ["expect-digest", "since-revision", "next-for"]],
   status: [1, 1, ["expect-digest"]],
   history: [1, 1, ["expect-digest"]],
   export: [1, 1, ["expect-digest", "out"]],
@@ -194,7 +194,7 @@ export function runCase(command, args, options, loadTrust) {
   const journal = readCase(dir, expected), { state } = journal;
   switch (command) {
     case "status": return caseStatus(state);
-    case "queue": return caseQueue(state);
+    case "queue": return reviewQueue(journal, options["since-revision"], options["next-for"]);
     case "history": return { ...caseStatus(state), events: journal.events };
     case "export":
       if (!options.out) throw usage("Case export requires --out.");
