@@ -55,7 +55,7 @@ export function scenarioCatalog() {
 }
 
 /** Search declared controls without running a fixture or loading a saved artifact. */
-export function findExercises(query, resultFilter, scenarioFilter) {
+export function findExercises(query, resultFilter, scenarioFilter, faultFilter) {
   const terms = query.toLowerCase().trim().split(/\s+/);
   const matches = [];
   for (const scenario of scenarioCatalog().scenarios) {
@@ -87,7 +87,9 @@ export function findExercises(query, resultFilter, scenarioFilter) {
   }
   const label = resultFilter?.toLowerCase();
   const scope = scenarioFilter?.toLowerCase();
+  const fault = faultFilter?.toLowerCase();
   const selected = matches.filter(row => (scope === undefined || row.scenario === scope)
+    && (fault === undefined || row.fault === fault)
     && (label === undefined || row.result.toLowerCase() === label));
   return { synthetic_only: true, case_count: selected.length, matches: selected };
 }

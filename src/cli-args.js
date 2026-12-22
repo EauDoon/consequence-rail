@@ -41,6 +41,7 @@ export const BOOL_FLAGS = Object.freeze({
   "--require-qualified": "require-qualified",
   "--allow-receipt-profile": "allow-receipt-profile",
   "--commit": "commit",
+  "--compare": "compare",
 });
 
 // An unpadded base64url SHA-256 digest starts with "-" about 1 time in 64.

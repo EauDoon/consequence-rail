@@ -229,3 +229,29 @@ test("crctl demo plan runs both modes", () => {
     assert.equal(summary.remedy_calls, committed ? 0 : 2);
   }
 });
+
+test("exact fault isolates duplicate exercises across the catalog", () => {
+  const run = (...args) => spawnSync(process.execPath, [repoPath("cmd", "crctl.js"), "demo", "find", ...args],
+    { encoding: "utf8", timeout: 10_000 });
+  const exact = JSON.parse(run("--fault", "DUPLICATE", "--json").stdout);
+  assert.deepEqual(exact.matches.map(row => row.scenario), ["refund", "inventory", "ticket"]);
+  assert.equal(exact.case_count, 3);
+  assert.ok(exact.matches.every(row => row.fault === "duplicate"));
+  assert.match(run("--scenario", "ticket", "--fault=duplicate", "--result", "compensated").stdout, /1 matching exercises/);
+  assert.equal(run("refund", "--fault", "duplicate", "--scenario", "recovery-preflight").stdout, "0 matching exercises\n");
+  assert.equal(run("--fault", "dup").stdout, "0 matching exercises\n");
+  assert.equal(run("--fault", "  ").status, 1);
+});
+
+test("plan comparison matches both standalone runs and preserves each step", () => {
+  const run = (...args) => spawnSync(process.execPath, [repoPath("cmd", "crctl.js"), "demo", "plan", ...args],
+    { encoding: "utf8", timeout: 10_000 });
+  const report = JSON.parse(run("--compare", "--json").stdout);
+  assert.deepEqual(report.unwind, JSON.parse(run("--json").stdout));
+  assert.deepEqual(report.commit, JSON.parse(run("--commit", "--json").stdout));
+  assert.equal(report.additional_comments_if_committed, 3);
+  assert.deepEqual(report.steps.map(row => [row.step, row.unwind.state, row.commit.state]),
+    [[1, "CLOSED", "CLOSED"], [2, "CLOSED", "CLOSED"], [3, "REVOKED", "CLOSED"]]);
+  assert.match(run("--compare").stdout, /active_comments \| 0 \| 3/);
+  assert.equal(run("--compare", "--commit").status, 1);
+});
