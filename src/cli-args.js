@@ -12,6 +12,8 @@ export const VALUE_FLAGS = Object.freeze({
   "--out": "out",
   "--at": "at",
   "--scan-revision": "scan-revision",
+  "--since-revision": "since-revision",
+  "--next-for": "next-for",
   "--predecessor-archive": "predecessor-archive",
   "--supporting-document": "supporting-document",
   "--expect-digest": "expect-digest",
