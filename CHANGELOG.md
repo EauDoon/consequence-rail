@@ -13,13 +13,9 @@ of the package version below.
 
 ## [2.2.0] - 2026-12-23
 
-This release lets you put your own tool behind the rail. It is the first
-GitHub Release since v0.4.0. Versions 2.0.0 and 2.1.0 were source versions
-only, and their changes are in `CHANGELOG.md`.
+This release lets you put your own tool behind the rail. It is the first GitHub Release since v0.4.0. Versions 2.0.0 and 2.1.0 were source versions only, and their changes are in `CHANGELOG.md`.
 
-Three behaviors changed: a duplicate proposal gets 409 from the sidecar, a
-`requireSimulation` value that is not boolean is refused, and `initialize` no
-longer selects MCP revision 2026-07-28, which has no handshake.
+Three behaviors changed: a duplicate proposal gets 409 from the sidecar, a `requireSimulation` value that is not boolean is refused, and `initialize` no longer selects MCP revision 2026-07-28, which has no handshake.
 
 ### Connect your own tool
 
