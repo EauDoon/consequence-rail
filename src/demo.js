@@ -287,8 +287,7 @@ export async function runRefundDemo({ fault = "none", assuranceMode = "enforced"
   };
 }
 
-export function runIrreversibleDemo() {
-  const runtime = createDemoRuntime();
+export function runIrreversibleDemo({ runtime = createDemoRuntime() } = {}) {
   const requestedAt = runtime.clock.now();
   const proposal = {
     schema_version: "consequence-rail/action-proposal/v0.1",
