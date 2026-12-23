@@ -7,7 +7,13 @@
 
 import { createServer } from "node:http";
 import { parseUniqueJson } from "./json-input.js";
-import { JSON_RPC } from "./mcp-gateway.js";
+import {
+  isModernMcpRequest,
+  JSON_RPC,
+  MCP_META_PROTOCOL_VERSION,
+  MCP_MODERN_VERSIONS,
+  MCP_PROTOCOL_VERSIONS,
+} from "./mcp-gateway.js";
 import { RailError } from "./errors.js";
 
 export const MCP_PATH = "/mcp";
@@ -51,6 +57,54 @@ function bearerToken(request) {
   const match = /^Bearer ([A-Za-z0-9\-._~+/]+=*)$/.exec(header);
   return match ? match[1] : null;
 }
+
+const ENCODED_HEADER = /^=\?base64\?([A-Za-z0-9+/]*={0,2})\?=$/;
+
+function decodeHeader(value) {
+  const encoded = typeof value === "string" ? ENCODED_HEADER.exec(value) : null;
+  return encoded ? Buffer.from(encoded[1], "base64").toString("utf8") : value;
+}
+
+/**
+ * Revision 2026-07-28 mirrors the version, method and tool name into headers,
+ * so an intermediary can route without the body. A server that reads the body
+ * must refuse a request whose headers say something else. Returns null when
+ * they agree, or when the request belongs to a handshake revision.
+ */
+function headerProblem(request, message) {
+  const version = request.headers["mcp-protocol-version"];
+  if (!isModernMcpRequest(message)) {
+    if (version === undefined || MCP_PROTOCOL_VERSIONS.includes(version)) {
+      return MCP_MODERN_VERSIONS.includes(version)
+        ? { code: JSON_RPC.INVALID_PARAMS, message: `_meta["${MCP_META_PROTOCOL_VERSION}"] is required.` }
+        : null;
+    }
+    return {
+      code: JSON_RPC.UNSUPPORTED_PROTOCOL_VERSION,
+      message: "Unsupported protocol version",
+      data: { supported: [...MCP_PROTOCOL_VERSIONS], requested: version },
+    };
+  }
+  const expected = [
+    ["MCP-Protocol-Version", version, message.params?._meta?.[MCP_META_PROTOCOL_VERSION]],
+    ["Mcp-Method", request.headers["mcp-method"], message.method],
+    ...(message.method === "tools/call"
+      ? [["Mcp-Name", decodeHeader(request.headers["mcp-name"]), message.params?.name]]
+      : []),
+  ];
+  const wrong = expected.find(([, header, body]) => header === undefined || header !== body);
+  return wrong
+    ? { code: JSON_RPC.HEADER_MISMATCH, message: `Header mismatch: ${wrong[0]} is missing or does not match the body.` }
+    : null;
+}
+
+// Statuses that revision 2026-07-28 fixes for protocol errors. Handshake
+// revisions carry every JSON-RPC error in a 200.
+const MODERN_ERROR_STATUS = new Map([
+  [JSON_RPC.METHOD_NOT_FOUND, 404],
+  [JSON_RPC.INVALID_PARAMS, 400],
+  [JSON_RPC.UNSUPPORTED_PROTOCOL_VERSION, 400],
+]);
 
 /**
  * @param {object} options
@@ -147,6 +201,11 @@ export function createMcpHttpServer({
         sendJson(response, 400, { jsonrpc: "2.0", id: null, error: { code: JSON_RPC.INVALID_REQUEST, message: "Batches are not supported." } });
         return;
       }
+      const problem = headerProblem(request, message);
+      if (problem) {
+        sendJson(response, 400, { jsonrpc: "2.0", id: message?.id ?? null, error: problem });
+        return;
+      }
       // Per-operation step-up: reading the catalog needs only the read
       // scope; a gated tool call needs the gated scope as well.
       if (
@@ -166,7 +225,8 @@ export function createMcpHttpServer({
         response.end();
         return;
       }
-      sendJson(response, 200, reply);
+      const status = isModernMcpRequest(message) ? MODERN_ERROR_STATUS.get(reply.error?.code) ?? 200 : 200;
+      sendJson(response, status, reply);
     } catch {
       if (!response.headersSent) sendJson(response, 500, { error: "internal_error" });
     }

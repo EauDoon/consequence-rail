@@ -6,9 +6,9 @@
 [![license](https://img.shields.io/github/license/EauDoon/consequence-rail)](https://github.com/EauDoon/consequence-rail/blob/main/LICENSE)
 [![last commit](https://img.shields.io/github/last-commit/EauDoon/consequence-rail)](https://github.com/EauDoon/consequence-rail)
 
-Before an action runs, Consequence Rail checks that a specific remedy is reserved for it. Afterward it verifies the result and issues a signed technical receipt: **settled**, **compensated**, or **disputed**. The examples use synthetic connectors, not real payments or tickets.
+Before an action runs, Consequence Rail checks that a specific remedy is reserved for it. Afterward it verifies the result and issues a signed technical receipt: **settled**, **compensated**, or **disputed**. The demos use synthetic connectors and move no money.
 
-![Recourse is reserved before execution. A satisfied postcondition settles; a breach runs the reserved remedy, ending as compensated when verified or disputed when unresolved.](.github/assets/project-overview.svg)
+![The track an action follows from proposal to a signed outcome. Without a reserved remedy it is refused. A good result settles. A bad one goes to the reserved remedy and is checked again, ending as compensated or disputed.](.github/assets/project-overview.svg)
 
 ## Quick start
 
@@ -54,29 +54,56 @@ bundle_verification: pass
 
 The connector created a duplicate. The rail used the reserved remedy to void it, then verified that only one synthetic refund remained. Try `node ./cmd/crctl.js demo irreversible` to see the opposite result: a synthetic email action is refused because it has no bounded undo.
 
-Run `node ./cmd/crctl.js demo plan --compare` to see each step, final comment count and remedy calls side by side. Each mode uses its own synthetic ticket. Add `--json` for both summaries and the difference in active comments. Choose either `--compare` or `--commit`.
+**See it instead:** open [`docs/index.html`](docs/index.html) from your checkout. The console replays seven recorded runs step by step, and checks their receipts in your browser.
 
-Run `node ./cmd/crctl.js demo find plan` to see both plan commands.
-The default unwinds two ticket comments in reverse order. The `--commit`
-option keeps all three comments. Use `demo find plan committed --json`
-to see the expected result without running the plan.
+The [demo catalog](docs/demo-catalog.md) lists the other scenarios, including a three-step plan that is halted and undone.
 
-In `demo plan --json`, `comments_before_halt` counts the two active
-comments immediately before the halt. With `--commit` the plan never
-halts, so that field is `null`. Read `active_comments` for the final
-count in either mode.
+## Put your own tool on the rail
 
-Free-text search also matches words in descriptions, so `committed`
-can find an uncommitted remedy. Use `demo find --result committed`
-to match only the result label. The filter ignores case and combines
-with search terms, as in `demo find inventory --result compensated`.
+You describe four things: how to make the change, find it again, read it and undo it. The rail reserves the undo, asks your policy, makes the call once, checks the result and signs the receipt. [`examples/notes-connector.js`](examples/notes-connector.js) does this for a real file in about 60 lines:
 
-Use `demo find --fault duplicate` for just the refund, inventory and ticket controls that inject that fault. A free-text search also finds a rehearsal that mentions it. The fault filter matches the exact label regardless of case and combines with `--scenario`, `--result` and words.
+```text
+node ./examples/notes-connector.js notes.jsonl "Call the supplier back"
+```
 
-Searching for `ticket` also finds plans that mention ticket comments.
-Use `demo find --scenario ticket` to list only ticket exercises.
-The scenario name is case-insensitive. You can combine filters and words,
-as in `demo find duplicate --scenario ticket --result compensated`.
+Copy it, change the four functions, then test your version with faults injected:
+
+```text
+node ./cmd/crctl.js connector check examples/notes-connector.js
+```
+
+Expected result:
+
+```text
+passed  A normal call settles and its evidence bundle verifies
+passed  The dry run changes nothing
+passed  A duplicated effect is repaired within the reserved remedy
+passed  A lost response is resolved by find, without a second call
+passed  A remedy whose response is lost is confirmed by observe
+passed  A call that never started ends as no effect
+passed  A key that already has an effect is refused after a restart
+passed  A plan unwind removes the effect
+connector_check: pass
+```
+
+The [connector guide](docs/connector-guide.md) covers every field and what to settle before production.
+
+## Give an agent a gated tool
+
+This MCP server config runs the synthetic ticket example. Reading comments is free. Posting one needs a signed approval for that exact comment, a reserved remedy and a single-use permit.
+
+```json
+{
+  "mcpServers": {
+    "consequence-rail": {
+      "command": "npx",
+      "args": ["-y", "--package=github:EauDoon/consequence-rail", "consequence-rail-mcp", "--demo-authorizer"]
+    }
+  }
+}
+```
+
+To gate your own tool, pass `connector.tool({ name, description })` to `McpGateway`. The gateway answers clients on MCP 2026-07-28 and on the two handshake revisions before it. Over HTTP it also checks OAuth scopes. See the [architecture](docs/architecture.md) and [API specification](api/openapi.json).
 
 ## Test the remedy before allowing an action
 
@@ -112,10 +139,9 @@ This tests the synthetic fixture, not production recovery. [Drill and verificati
 
 - **Review a saved bundle:** Follow the [offline review guide](docs/offline-review.md) to check signatures, view the timeline or compare the bundle with an independently saved checkpoint. Supply your own trusted keys for non-demo artifacts.
 - **Reconcile a batch:** Compare verified receipts with the actions you expected, then assign gaps for review. The [operator guide](docs/operator-closeout.md) covers exceptions and verified handoff.
-- **Integrate an agent:** The [MCP gateway](src/mcp-gateway.js) exposes a synthetic ticket connector. Reading comments doesn't require an action permit; posting one requires signed approval for that exact action, a reserved remedy and a single-use permit. See the [architecture](docs/architecture.md) and [API specification](api/openapi.json).
 
 ## What a receipt proves
 
 Only **enforced** mode holds the sole downstream credential. **Cooperative** mode can be bypassed; **observed** mode cannot issue a permit. A valid signature does not prove that an evidence source is truthful, that an insurer will pay or that a legal obligation was met. Public demo keys are not production credentials. See [assurance modes](docs/assurance-modes.md), the [threat model](docs/threat-model.md) and [non-goals](docs/non-goals.md).
 
-This checkout contains the experimental v2.1.0 source release. Run `node --test` for the deterministic suite. [Architecture atlas](docs/architecture-atlas.html) · [Release status](docs/release-status.md) · [Apache License 2.0](LICENSE)
+This checkout contains the experimental v2.1.0 source release. Run `node --test` for the deterministic suite. [Console](docs/index.html) · [Architecture atlas](docs/architecture-atlas.html) · [Release status](docs/release-status.md) · [Apache License 2.0](LICENSE)

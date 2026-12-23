@@ -4,6 +4,17 @@
   "private": true,
   "description": "Recourse-gated execution and settlement receipts for autonomous actions.",
   "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "consequence-rail": "cmd/crctl.js",
+    "crctl": "cmd/crctl.js",
+    "consequence-rail-mcp": "cmd/mcp.js",
+    "consequence-rail-sidecar": "cmd/rail.js"
+  },
   "engines": {
     "node": ">=20"
   },

@@ -36,7 +36,7 @@ runtime-safety
 
 - one language-neutral artifact model
 - one Node.js reference runtime
-- two synthetic connectors, refund and inventory allocation
+- three synthetic connectors (refund, inventory allocation and ticket comment) and one example on a local file
 - deterministic conformance and fault tests
 - adversarial canonicalization, exact-binding, checkpoint, implementation
   substitution, and loopback request-boundary regressions
