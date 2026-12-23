@@ -1,7 +1,8 @@
 # Release status
 
-This checkout is the experimental v2.1.0 source release. It adds operator-controlled
-reconciliation, local exception review and case handoff to the existing synthetic rail.
+This checkout is the experimental v2.2.0 source release. It adds a connector kit, a
+conformance check and an interactive console, so that a user can put their own tool behind
+the rail. The synthetic demos and the operator case workflow remain.
 The implementation version is recorded in `package.json`.
 
 See the [operator workflow and source migration](operator-closeout.md) for compatibility,
