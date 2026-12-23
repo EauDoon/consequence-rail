@@ -10,13 +10,26 @@
 // the reserved remedy, and the call returns the settlement outcome and the
 // receipt digest. MCP tool annotations are hints in the MCP specification;
 // here a missing read-only hint means the tool is gated.
+//
+// The gateway serves both MCP eras. A request that names its protocol version
+// in _meta is answered statelessly as revision 2026-07-28 defines; a client
+// that opens with initialize gets a handshake revision.
 
 import { digest } from "./canonical.js";
 import { isSignedAuthorizationDecision } from "./authorization.js";
+import { isExpired } from "./clock.js";
 import { RailError } from "./errors.js";
+import { completeAction } from "./run-action.js";
 import { VERSION } from "./version.js";
 
-export const MCP_PROTOCOL_VERSIONS = Object.freeze(["2026-07-28", "2025-11-25", "2025-06-18"]);
+/** Stateless revisions: the version travels in every request's _meta. */
+export const MCP_MODERN_VERSIONS = Object.freeze(["2026-07-28"]);
+/** Revisions that open with the initialize handshake, newest first. */
+export const MCP_HANDSHAKE_VERSIONS = Object.freeze(["2025-11-25", "2025-06-18"]);
+export const MCP_PROTOCOL_VERSIONS = Object.freeze([...MCP_MODERN_VERSIONS, ...MCP_HANDSHAKE_VERSIONS]);
+export const MCP_META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
+export const MCP_META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
+export const MCP_META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 export const MCP_META_AUTHORIZATION = "consequence-rail/authorization";
 export const MCP_META_IDEMPOTENCY_KEY = "consequence-rail/idempotency_key";
 
@@ -24,6 +37,11 @@ const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 const TOOL_FIELDS = new Set(["name", "title", "description", "inputSchema", "annotations", "call", "gate"]);
 const GATE_FIELDS = new Set(["action_type", "buildProposal", "buildReservation"]);
 const MAX_PENDING = 1_000;
+const MAX_REMEMBERED_RUNS = 1_000;
+const SERVER_INFO = Object.freeze({ name: "consequence-rail-mcp-gateway", version: VERSION });
+// The tool list is fixed for the life of a gateway, so a client may cache it.
+// "private" keeps a shared proxy from serving one operator's catalog to others.
+const CACHE_HINT = Object.freeze({ ttlMs: 300_000, cacheScope: "private" });
 
 const JSON_RPC = Object.freeze({
   PARSE_ERROR: -32700,
@@ -31,11 +49,41 @@ const JSON_RPC = Object.freeze({
   METHOD_NOT_FOUND: -32601,
   INVALID_PARAMS: -32602,
   INTERNAL_ERROR: -32603,
+  HEADER_MISMATCH: -32020,
+  UNSUPPORTED_PROTOCOL_VERSION: -32022,
 });
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) &&
     Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function rpcError(code, message, data) {
+  return Object.assign(new Error(message), { jsonRpcCode: code, jsonRpcData: data });
+}
+
+/** True when a message follows a stateless revision rather than the handshake. */
+export function isModernMcpRequest(message) {
+  const meta = message?.params?._meta;
+  return message?.method === "server/discover" ||
+    (isPlainObject(meta) && Object.hasOwn(meta, MCP_META_PROTOCOL_VERSION));
+}
+
+function assertModernMeta(params) {
+  const meta = isPlainObject(params._meta) ? params._meta : {};
+  const requested = meta[MCP_META_PROTOCOL_VERSION];
+  if (typeof requested !== "string") {
+    throw rpcError(JSON_RPC.INVALID_PARAMS, `_meta["${MCP_META_PROTOCOL_VERSION}"] is required.`);
+  }
+  if (!MCP_MODERN_VERSIONS.includes(requested)) {
+    throw rpcError(JSON_RPC.UNSUPPORTED_PROTOCOL_VERSION, "Unsupported protocol version", {
+      supported: [...MCP_PROTOCOL_VERSIONS],
+      requested,
+    });
+  }
+  if (!isPlainObject(meta[MCP_META_CLIENT_CAPABILITIES])) {
+    throw rpcError(JSON_RPC.INVALID_PARAMS, `_meta["${MCP_META_CLIENT_CAPABILITIES}"] is required.`);
+  }
 }
 
 function configError(message) {
@@ -118,6 +166,9 @@ export class McpGateway {
       this.tools.set(checked.name, checked);
     }
     this.pending = new Map();
+    // Calls that reached the connector, by call key, so a client that lost a
+    // response and repeats the call gets the recorded result.
+    this.runs = new Map();
     this.initialized = false;
   }
 
@@ -159,51 +210,92 @@ export class McpGateway {
     }
     const params = message.params ?? {};
     if (!isPlainObject(params)) return this.error(message.id, JSON_RPC.INVALID_PARAMS, "params must be an object.");
+    const modern = isModernMcpRequest(message);
     try {
-      switch (message.method) {
-        case "initialize":
-          return this.result(message.id, this.initialize(params));
-        case "ping":
-          return this.result(message.id, {});
-        case "tools/list":
-          return this.result(message.id, { tools: this.listTools() });
-        case "tools/call":
-          return this.result(message.id, await this.callTool(params));
-        default:
-          return this.error(message.id, JSON_RPC.METHOD_NOT_FOUND, `Method ${message.method} is not supported.`);
+      if (modern) {
+        assertModernMeta(params);
+        return this.result(message.id, {
+          resultType: "complete",
+          ...await this.dispatchModern(message.method, params),
+          _meta: { [MCP_META_SERVER_INFO]: { ...SERVER_INFO } },
+        });
       }
+      return this.result(message.id, await this.dispatchHandshake(message.method, params));
     } catch (error) {
-      if (error?.jsonRpcCode) return this.error(message.id, error.jsonRpcCode, error.message);
+      if (error?.jsonRpcCode) return this.error(message.id, error.jsonRpcCode, error.message, error.jsonRpcData);
       return this.error(message.id, JSON_RPC.INTERNAL_ERROR, "Internal gateway error.");
     }
+  }
+
+  async dispatchModern(method, params) {
+    switch (method) {
+      case "server/discover":
+        return {
+          supportedVersions: [...MCP_PROTOCOL_VERSIONS],
+          capabilities: { tools: {} },
+          instructions: this.instructions(),
+          ...CACHE_HINT,
+        };
+      case "tools/list":
+        return { tools: this.listTools(), ...CACHE_HINT };
+      case "tools/call":
+        return this.callTool(params);
+      default:
+        throw rpcError(JSON_RPC.METHOD_NOT_FOUND, `Method ${method} is not supported.`);
+    }
+  }
+
+  async dispatchHandshake(method, params) {
+    switch (method) {
+      case "initialize":
+        return this.initialize(params);
+      case "ping":
+        return {};
+      case "tools/list":
+        return { tools: this.listTools() };
+      case "tools/call":
+        return this.callTool(params);
+      default:
+        throw rpcError(JSON_RPC.METHOD_NOT_FOUND, `Method ${method} is not supported.`);
+    }
+  }
+
+  instructions() {
+    return "Read-only tools run directly. Every other tool is gated by Consequence Rail: the first call returns " +
+      "authorization_required with an action_digest unless the operator's policy decides it. Attach a " +
+      `decision signed by a trusted authorizer under _meta["${MCP_META_AUTHORIZATION}"] and call again with ` +
+      "the same arguments. A gated call returns the settlement outcome and receipt digest. Repeating a " +
+      `finished call returns its recorded result; to run it again, set _meta["${MCP_META_IDEMPOTENCY_KEY}"] ` +
+      "to a new value.";
   }
 
   initialize(params) {
     const requested = params.protocolVersion;
     return {
-      protocolVersion: MCP_PROTOCOL_VERSIONS.includes(requested) ? requested : MCP_PROTOCOL_VERSIONS[0],
+      // A stateless revision has no handshake, so initialize never selects one.
+      protocolVersion: MCP_HANDSHAKE_VERSIONS.includes(requested) ? requested : MCP_HANDSHAKE_VERSIONS[0],
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "consequence-rail-mcp-gateway", version: VERSION },
-      instructions:
-        "Read-only tools run directly. Every other tool is gated by Consequence Rail: the first call returns " +
-        "authorization_required with an action_digest unless the operator's policy decides it. Attach a " +
-        `decision signed by a trusted authorizer under _meta["${MCP_META_AUTHORIZATION}"] and call again with ` +
-        "the same arguments. A gated call returns the settlement outcome and receipt digest.",
+      serverInfo: { ...SERVER_INFO },
+      instructions: this.instructions(),
     };
   }
 
   async callTool(params) {
     const tool = typeof params.name === "string" ? this.tools.get(params.name) : undefined;
-    if (!tool) throw Object.assign(new Error(`Unknown tool: ${params.name}`), { jsonRpcCode: JSON_RPC.INVALID_PARAMS });
+    if (!tool) throw rpcError(JSON_RPC.INVALID_PARAMS, `Unknown tool: ${params.name}`);
     const args = params.arguments ?? {};
     if (!isPlainObject(args)) {
-      throw Object.assign(new Error("Tool arguments must be an object."), { jsonRpcCode: JSON_RPC.INVALID_PARAMS });
+      throw rpcError(JSON_RPC.INVALID_PARAMS, "Tool arguments must be an object.");
     }
     const meta = isPlainObject(params._meta) ? params._meta : {};
     if (tool.readOnly) {
       try {
         const output = await tool.call(structuredClone(args));
-        return textResult(JSON.stringify(output), output, false);
+        // Handshake revisions allow only an object here, so any other output
+        // travels as text alone.
+        return isPlainObject(output)
+          ? textResult(JSON.stringify(output), output, false)
+          : { content: [{ type: "text", text: JSON.stringify(output) ?? "null" }], isError: false };
       } catch (error) {
         return railFailure(error);
       }
@@ -220,8 +312,17 @@ export class McpGateway {
     // The same tool, arguments and key resume one pending action, so the
     // agent can come back with a signed decision for the digest it was shown.
     const callKey = digest({ tool: tool.name, arguments: args, idempotency_key: supplied ?? null });
+    const finished = this.runs.get(callKey);
+    if (finished) return this.replay(finished);
     let pending = this.pending.get(callKey);
+    if (pending && isExpired(pending.proposal.expires_at, rail.clock.now())) {
+      // A decision for an expired action could never execute. Propose afresh
+      // instead of asking an authorizer to sign a dead digest.
+      this.pending.delete(callKey);
+      pending = undefined;
+    }
     if (!pending) {
+      if (this.pending.size >= MAX_PENDING) this.dropExpiredPending();
       if (this.pending.size >= MAX_PENDING) {
         return railFailure(new RailError("ACTION_CAPACITY_REACHED", "Too many gated calls await authorization."));
       }
@@ -267,6 +368,9 @@ export class McpGateway {
         return railFailure(error, reference);
       }
     }
+    // The authorizer hook is awaited. The same call may have started meanwhile.
+    const started = this.runs.get(callKey);
+    if (started) return this.replay(started);
     if (decision === null || decision === undefined) {
       return textResult(
         `Authorization required for ${tool.gate.action_type}. Have a trusted authorizer sign action_digest ` +
@@ -287,51 +391,58 @@ export class McpGateway {
       // can still be attached on the next call.
       return railFailure(error, reference);
     }
-    return this.runPermitted(tool, pending, reference);
+    const run = this.runPermitted(tool, pending, reference);
+    if (this.runs.size >= MAX_REMEMBERED_RUNS) this.runs.delete(this.runs.keys().next().value);
+    this.runs.set(callKey, run);
+    const result = await run;
+    // Refused before the connector was called: nothing happened and the
+    // connector has not seen the idempotency key, so the call may be repeated.
+    if (rail.inspect(pending.action_id).permit_uses === 0) this.runs.delete(callKey);
+    return result;
+  }
+
+  dropExpiredPending() {
+    const now = this.rail.clock.now();
+    for (const [key, { proposal }] of this.pending) {
+      if (isExpired(proposal.expires_at, now)) this.pending.delete(key);
+    }
+  }
+
+  /** The recorded result of a call that already ran. Nothing executes again. */
+  async replay(run) {
+    const result = await run;
+    return textResult(
+      `This call already ran, so nothing ran again. ${result.content[0].text} To run it again on purpose, send a new ` +
+        `_meta["${MCP_META_IDEMPOTENCY_KEY}"].`,
+      { ...result.structuredContent, replayed: true },
+      result.isError,
+    );
   }
 
   async runPermitted(tool, pending, reference) {
     const rail = this.rail;
     const id = pending.action_id;
     try {
-      rail.reserveRecourse(id, tool.gate.buildReservation(structuredClone(pending.proposal), pending.action_digest));
-      if (rail.requireSimulation) await rail.simulate(id);
-      rail.issuePermit(id);
-      await rail.execute(id, this.executeOptions);
-      let view = rail.inspect(id);
-      if (view.state === "UNKNOWN") {
-        await rail.reconcile(id);
-        view = rail.inspect(id);
-      }
-      if (view.state === "EXECUTED") {
-        await rail.verifyOutcome(id);
-        view = rail.inspect(id);
-      }
-      if (view.state === "REMEDY_DUE") {
-        await rail.remediate(id);
-        view = rail.inspect(id);
-      }
-      if (view.state === "REMEDY_UNKNOWN") {
-        await rail.reconcileRemedy(id);
-        view = rail.inspect(id);
-      }
-      const receiptDigest = view.outcome
-        ? digest(rail.exportBundle(id, { profile: "receipt" }).settlement_receipt)
-        : null;
+      const view = await completeAction(rail, id, {
+        reservation: tool.gate.buildReservation,
+        executeOptions: this.executeOptions,
+      });
       const structured = {
         status: view.outcome ? "closed" : "open",
         ...reference,
         state: view.state,
         outcome: view.outcome,
-        receipt_digest: receiptDigest,
+        receipt_digest: view.receipt_digest,
         ...(view.simulation_digest ? { simulation_digest: view.simulation_digest } : {}),
         event_chain_head: view.event_chain_head,
       };
       const text = view.outcome === "settled"
-        ? `Done: the postcondition held. Outcome settled, receipt ${receiptDigest}.`
+        ? `Done: the postcondition held. Outcome settled, receipt ${view.receipt_digest}.`
         : view.outcome
-          ? `The action closed as ${view.outcome}. Receipt ${receiptDigest}.`
-          : `The action ended in state ${view.state} with no settlement.`;
+          ? `The action closed as ${view.outcome}. Receipt ${view.receipt_digest}.`
+          : view.state === "FAILED"
+            ? "The connector confirmed that nothing took effect."
+            : `The action ended in state ${view.state} with no settlement.`;
       return textResult(text, structured, view.outcome !== "settled");
     } catch (error) {
       return railFailure(error, { ...reference, state: rail.inspect(id).state });
@@ -342,8 +453,8 @@ export class McpGateway {
     return { jsonrpc: "2.0", id, result };
   }
 
-  error(id, code, message) {
-    return { jsonrpc: "2.0", id, error: { code, message } };
+  error(id, code, message, data) {
+    return { jsonrpc: "2.0", id, error: { code, message, ...(data === undefined ? {} : { data }) } };
   }
 }
 
