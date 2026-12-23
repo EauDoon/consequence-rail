@@ -46,6 +46,8 @@ Use either option alone or both. `queue_changes` compares issue states at the sp
 
 `next_steps` lists corrections for the named owner, proposals to submit or revise, and pending proposals from other labels to review. It omits unassigned work, completed issues and stale queues awaiting a scan. Read the full `issues` list for overall status. A label is a planning aid only. This view performs no assignment or decision.
 
+For a handoff, run `node cmd/crctl.js case queue april-close --unassigned --expect-digest HEAD`. Read `assignment_queue` for open items without an owner, with blockers first. Each row includes the issue ID for `case assign`. Closed cases and cases awaiting a scan have an empty assignment queue. Combine this option with `--next-for` to see personal tasks separately, or with `--since-revision` to inspect changes. Reading the queue leaves the case unchanged.
+
 ## Investigate and decide
 
 The queue lists mandatory defects first. Missing actions, unexpected actions, invalid files, missing audit data, incorrect assurance, disallowed outcomes, pin mismatches and competing receipts prevent closeout. Correct the source or collection and rescan. Each scan replaces the input list. Once the case has observed two verified receipts for one expected action, it retains the conflicting commitments across future scans and successors. An operator cannot select a winner within this case. Upstream replacement of expectations calls for an independently registered case. Keep the original for review.

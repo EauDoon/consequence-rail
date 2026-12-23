@@ -37,6 +37,7 @@ export const VALUE_FLAGS = Object.freeze({
 });
 
 export const BOOL_FLAGS = Object.freeze({
+  "--unassigned": "unassigned",
   "--json": "json",
   "--markdown": "markdown",
   "--summary": "summary",

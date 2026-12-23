@@ -76,7 +76,7 @@ Usage:
   crctl case preview-scan <dir> <actor> <original>... --expect-digest <head> [--trusted-keys <file>] [--out <new-plan>]
   crctl case apply-scan <dir> <actor> <plan> <original>... --expect-digest <head>
                      --expect-other-digest <plan-digest> [--trusted-keys <file>]
-  crctl case queue <dir> [--since-revision <n>] [--next-for <label>] [--expect-digest <head>]
+  crctl case queue <dir> [--since-revision <n>] [--next-for <label>] [--unassigned] [--expect-digest <head>]
   crctl case status|history <dir> [--expect-digest <head>]
   crctl case assign <dir> <actor> <issue> <owner> --expect-digest <head>
   crctl case propose <dir> <owner> <issue> <evidence.json> <reason> --expect-digest <head>
