@@ -8,6 +8,7 @@ import { defineActionClass } from "./action-classes.js";
 import { deepClone, digest } from "./canonical.js";
 import { addMilliseconds, isExpired, SystemClock } from "./clock.js";
 import { RailError, UnknownExecutionError, UnknownRemedyError } from "./errors.js";
+import { evaluatePostcondition } from "./postconditions.js";
 import { normalizeSigner, signArtifact } from "./signing.js";
 
 const DEFINITION_FIELDS = new Set([
@@ -35,6 +36,7 @@ export const KIT_FAULTS = Object.freeze([
   "duplicate",
   "lost-response-before-commit",
   "lost-response-after-commit",
+  "remedy-lost-response-after-commit",
 ]);
 
 /**
@@ -191,7 +193,9 @@ class KitConnector {
       expires_at: addMilliseconds(proposal.expires_at, windowSeconds * 1_000),
       remedy_window_seconds: windowSeconds,
       max_attempts: 1,
-      [scopeField]: Math.max(this.definition.remedy_limit ?? 0, covers === null ? 0 : proposal.parameters[covers]),
+      // The author's limit wins. If the covered parameter is larger, the rail
+      // refuses the reservation, because the remedy could not undo it all.
+      [scopeField]: this.definition.remedy_limit ?? proposal.parameters[covers],
       idempotency_key: `remedy:${proposal.idempotency_key}`,
     };
   }
@@ -389,7 +393,13 @@ class KitConnector {
       throw new RailError("RECOURSE_NOT_ACTIVE", "The connector-backed recourse is not active.");
     }
     const held = this.reservations.get(token);
-    const entry = { action_digest: actionDigest, result: { status: "unknown", idempotency_key: key } };
+    const entry = {
+      action_digest: actionDigest,
+      proposal,
+      purpose,
+      reservation: held,
+      result: { status: "unknown", idempotency_key: key },
+    };
     this.remedies.set(key, entry);
     try {
       const externalId = await this.definition.remedy(
@@ -402,12 +412,27 @@ class KitConnector {
       if (error instanceof NoEffectError) entry.result = { status: "no_effect", idempotency_key: key };
       throw new UnknownRemedyError("The target did not confirm the remedy.");
     }
+    if (fault === "remedy-lost-response-after-commit") {
+      entry.result = { status: "unknown", idempotency_key: key };
+      throw new UnknownRemedyError("The response was lost after the remedy.");
+    }
     if (entry.result.status === "remediated") held.status = "consumed";
     return entry.result;
   }
 
   async remedyStatus(key) {
-    return this.remedies.get(key)?.result ?? { status: "unknown", idempotency_key: key };
+    const entry = this.remedies.get(key);
+    if (!entry) return { status: "unknown", idempotency_key: key };
+    if (entry.result.status !== "unknown") return entry.result;
+    // The remedy is never called again. It worked if the target now meets the
+    // condition that it was meant to bring about.
+    const { proposal, purpose } = entry;
+    const facts = await this.definition.observe(contextFor(proposal, proposal.idempotency_key));
+    const wanted = purpose === "unwind" ? proposal.plan.unwind_postcondition : proposal.postcondition;
+    if (!evaluatePostcondition(wanted, { facts }).satisfied) return entry.result;
+    entry.reservation.status = "consumed";
+    entry.result = { status: "remediated", external_id: key, idempotency_key: key };
+    return entry.result;
   }
 
   assertFault(fault) {

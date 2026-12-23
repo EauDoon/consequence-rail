@@ -79,6 +79,7 @@ passed  A normal call settles and its evidence bundle verifies
 passed  The dry run changes nothing
 passed  A duplicated effect is repaired within the reserved remedy
 passed  A lost response is resolved by find, without a second call
+passed  A remedy whose response is lost is confirmed by observe
 passed  A call that never started ends as no effect
 passed  A key that already has an effect is refused after a restart
 passed  A plan unwind removes the effect

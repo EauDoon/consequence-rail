@@ -217,6 +217,36 @@ test("a call refused before execution releases its recourse and may be tried aga
   assert.equal(connector.executeCalls, 1);
 });
 
+test("undecided calls that expired do not block new ones when the rail is full", async () => {
+  const { gateway, clock } = createTicketMcpGateway();
+  gateway.rail.maxActions = 3;
+  for (const body of ["one", "two", "three"]) await call(gateway, "post_ticket_comment", { ...ARGS, body });
+  const full = (await call(gateway, "post_ticket_comment", ARGS)).result;
+  assert.equal(full.structuredContent.code, "ACTION_CAPACITY_REACHED");
+  clock.advance(120_001);
+  const next = (await call(gateway, "post_ticket_comment", ARGS)).result;
+  assert.equal(next.structuredContent.status, "authorization_required");
+  assert.equal(gateway.rail.actions.size, 1);
+});
+
+test("a full record of runs forgets a finished one and keeps an open one", async () => {
+  const clock = new ManualClock();
+  const { gateway, connector } = createTicketMcpGateway({ clock, authorizer: demoTicketAuthorizer({ clock }) });
+  const { status } = connector;
+  connector.status = async () => { throw new Error("offline"); };
+  gateway.executeOptions = { fault: "lost-response-after-commit" };
+  const open = (await call(gateway, "post_ticket_comment", { ...ARGS, body: "open" })).result;
+  assert.equal(open.structuredContent.state, "UNKNOWN");
+  gateway.executeOptions = {};
+  await call(gateway, "post_ticket_comment", { ...ARGS, body: "finished" });
+  gateway.forgetOldestFinishedRun();
+  assert.equal(gateway.runs.size, 1);
+  connector.status = status;
+  const done = (await call(gateway, "post_ticket_comment", { ...ARGS, body: "open" })).result;
+  assert.equal(done.structuredContent.action_id, open.structuredContent.action_id);
+  assert.equal(done.structuredContent.outcome, "settled");
+});
+
 test("a call that fails after execution stays open, and a repeat runs the reserved remedy", async () => {
   const clock = new ManualClock();
   const { gateway, connector } = createTicketMcpGateway({

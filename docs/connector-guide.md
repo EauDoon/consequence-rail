@@ -27,7 +27,7 @@ on the npm registry. Pin a commit, for example
 | `resource_type` | The kind of thing the action changes, such as `ticket`. |
 | `action` | The [action class](../spec/schemas/action-class.schema.json): the action type, its parameters, the remedy scope and the evidence bindings. |
 | `remedy_capability` | A name for the undo, such as `remove-lines`. |
-| `remedy_limit` | The most the undo may touch. Leave it out only when `covers_parameter` names a parameter that sets the limit. |
+| `remedy_limit` | The most the undo may touch. Leave it out only when `covers_parameter` names a parameter that sets the limit. With both, a call above the limit is refused. |
 | `postcondition(parameters)` | The facts that must be true for the call to count as done. |
 | `unwind_postcondition(parameters)` | The facts that must be true after a plan is undone. Needed only for plans. |
 | `perform(context)` | Make the change. Return its external id. |
@@ -51,7 +51,8 @@ deleting a duplicate, and `unwind` removes the effect altogether.
    flight, return `unknown`. The case then closes as disputed for a person to
    look at, instead of reporting that nothing happened.
 4. **Read the target in `observe`.** Do not repeat what `perform` returned.
-   The check is worth something only if it could disagree.
+   The check is worth something only if it could disagree. The rail also uses it
+   to confirm a remedy whose response was lost.
 
 ## Run an action
 
@@ -124,7 +125,7 @@ Your module's default export is a harness: an async function that receives
 `{ clock, syntheticFaults }` and returns `{ connector, resource_id, parameters,
 count, cleanup }` on a **scratch target**. The check calls it once for each test and
 makes real changes there. It covers a normal call, the dry run, a duplicated
-effect, a lost response, a request that never arrived, a reused key after a
+effect, a lost response, a lost remedy response, a request that never arrived, a reused key after a
 restart, and a plan unwind.
 
 `cleanup` and `count` are optional. If your target ignores a repeated key by

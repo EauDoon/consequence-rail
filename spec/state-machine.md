@@ -132,7 +132,9 @@ remedy path above with its reserved remedy. Post-unwind evidence is evaluated
 against the step's `plan.unwind_postcondition` instead of its postcondition,
 and parameter bindings do not apply to it. A verified undo closes the step as
 `compensated`. The first step that does not verify closes as `disputed` and
-stops the unwind; earlier steps stay held until the plan is committed.
+stops the unwind; earlier steps stay held until the plan is committed. A step
+whose connector cannot be reached stops it too, and stays open until it is
+finished on its own.
 
 The plan ends as `unwound` only when no step left an effect behind. A step that
 closed before the unwind may have done so: a `compensated` step was repaired to
