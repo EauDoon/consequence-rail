@@ -6,7 +6,14 @@ import { createAuthorizationDecision } from "../src/authorization.js";
 import { digest } from "../src/canonical.js";
 import { addMilliseconds, ManualClock } from "../src/clock.js";
 import { createTicketMcpGateway, demoTicketAuthorizer } from "../src/mcp-demo.js";
-import { McpGateway, MCP_META_AUTHORIZATION, MCP_META_IDEMPOTENCY_KEY } from "../src/mcp-gateway.js";
+import {
+  McpGateway,
+  MCP_META_AUTHORIZATION,
+  MCP_META_CLIENT_CAPABILITIES,
+  MCP_META_IDEMPOTENCY_KEY,
+  MCP_META_PROTOCOL_VERSION,
+  MCP_META_SERVER_INFO,
+} from "../src/mcp-gateway.js";
 import { createMcpHttpServer, SCOPE_GATED, SCOPE_READ } from "../src/mcp-http.js";
 import { repoPath } from "../src/rail-test-helpers.js";
 import { createDemoAuthorizerSigner, createDemoSigner, demoConnectorTrustedKeys, demoTrustedKeys } from "../src/signing.js";
@@ -60,10 +67,13 @@ test("tool configuration refuses an ungated write and an unregistered class", ()
 
 test("the gateway speaks MCP and marks gated tools as destructive", async () => {
   const { gateway } = createTicketMcpGateway();
-  const init = await gateway.handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2026-07-28" } });
-  assert.equal(init.result.protocolVersion, "2026-07-28");
+  const init = await gateway.handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+  assert.equal(init.result.protocolVersion, "2025-06-18");
+  // 2026-07-28 removed the handshake, so initialize must not select it.
+  const modern = await gateway.handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2026-07-28" } });
+  assert.equal(modern.result.protocolVersion, "2025-11-25");
   const fallback = await gateway.handleMessage({ jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "1999-01-01" } });
-  assert.equal(fallback.result.protocolVersion, "2026-07-28");
+  assert.equal(fallback.result.protocolVersion, "2025-11-25");
   assert.equal(await gateway.handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" }), null);
   const listed = (await gateway.handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/list" })).result.tools;
   assert.deepEqual(listed.map((tool) => [tool.name, tool.annotations.readOnlyHint, tool.annotations.destructiveHint]), [
@@ -115,7 +125,9 @@ test("a gated call runs only after a signed decision for its exact digest", asyn
   const again = (await call(gateway, "post_ticket_comment", ARGS, {
     [MCP_META_AUTHORIZATION]: sign(clock, actionDigest),
   })).result;
-  assert.equal(again.structuredContent.status, "refused");
+  assert.equal(again.isError, false);
+  assert.equal(again.structuredContent.replayed, true);
+  assert.equal(again.structuredContent.receipt_digest, done.structuredContent.receipt_digest);
   assert.equal(connector.executeCalls, 1, "an identical repeat never executes twice");
 
   const read = (await call(gateway, "list_ticket_comments", { ticket_id: "tkt_7" })).result;
@@ -149,6 +161,147 @@ test("a policy hook decides, a denial executes nothing, and a duplicate is rever
     (await call(gateway, "post_ticket_comment", ARGS, { [MCP_META_IDEMPOTENCY_KEY]: "" })).result.structuredContent.code,
     "SCHEMA_INVALID",
   );
+});
+
+test("an expired pending call is proposed afresh and frees its slot", async () => {
+  const { gateway, connector, clock } = createTicketMcpGateway();
+  const first = (await call(gateway, "post_ticket_comment", ARGS)).result.structuredContent;
+  await call(gateway, "post_ticket_comment", { ...ARGS, body: "never decided" });
+  clock.advance(120_001);
+  const second = (await call(gateway, "post_ticket_comment", ARGS)).result.structuredContent;
+  assert.equal(second.status, "authorization_required");
+  assert.notEqual(second.action_digest, first.action_digest);
+  assert.ok(Date.parse(second.expires_at) > Date.parse(clock.now()));
+  gateway.dropExpiredPending();
+  assert.equal(gateway.pending.size, 1);
+  const done = (await call(gateway, "post_ticket_comment", ARGS, {
+    [MCP_META_AUTHORIZATION]: sign(clock, second.action_digest),
+  })).result;
+  assert.equal(done.structuredContent.outcome, "settled");
+  assert.equal(connector.executeCalls, 1);
+});
+
+test("a repeated or concurrent call gets the recorded result; a new key acts again", async () => {
+  const clock = new ManualClock();
+  const { gateway, connector } = createTicketMcpGateway({ clock, authorizer: demoTicketAuthorizer({ clock }) });
+  const results = await Promise.all([1, 2, 3].map(() => call(gateway, "post_ticket_comment", ARGS)));
+  const receipts = new Set(results.map(({ result }) => result.structuredContent.receipt_digest));
+  assert.equal(receipts.size, 1);
+  assert.equal(connector.executeCalls, 1);
+  assert.equal(results.filter(({ result }) => result.structuredContent.replayed).length, 2);
+  clock.advance(300_000);
+  assert.equal((await call(gateway, "post_ticket_comment", ARGS)).result.structuredContent.replayed, true);
+  assert.equal(connector.executeCalls, 1);
+  const fresh = (await call(gateway, "post_ticket_comment", ARGS, { [MCP_META_IDEMPOTENCY_KEY]: "again" })).result;
+  assert.equal(fresh.structuredContent.replayed, undefined);
+  assert.equal(connector.executeCalls, 2);
+});
+
+test("a call refused before execution releases its recourse and may be tried again", async () => {
+  const clock = new ManualClock();
+  const { gateway, connector, rail } = createTicketMcpGateway({ clock, authorizer: demoTicketAuthorizer({ clock }) });
+  const simulate = connector.simulate;
+  connector.simulate = () => { throw new Error("dry run unavailable"); };
+  const refused = (await call(gateway, "post_ticket_comment", ARGS)).result;
+  assert.equal(refused.structuredContent.status, "refused");
+  assert.equal(refused.structuredContent.state, "REVOKED");
+  const { connector_commitment: commitment } = rail.get(refused.structuredContent.action_id).reservation;
+  assert.equal(connector.recourseStatus(commitment.reservation_token).status, "released");
+  assert.equal(connector.executeCalls, 0);
+  connector.simulate = simulate;
+  clock.advance(1_000);
+  const retried = (await call(gateway, "post_ticket_comment", ARGS)).result;
+  assert.equal(retried.structuredContent.outcome, "settled");
+  assert.equal(connector.executeCalls, 1);
+});
+
+test("a call confirmed to have had no effect runs again only under a new key", async () => {
+  const clock = new ManualClock();
+  const { gateway, connector } = createTicketMcpGateway({
+    clock,
+    authorizer: demoTicketAuthorizer({ clock }),
+    executeOptions: { fault: "lost-response-before-commit" },
+  });
+  const failed = (await call(gateway, "post_ticket_comment", ARGS)).result;
+  assert.equal(failed.structuredContent.state, "FAILED");
+  assert.match(failed.content[0].text, /nothing took effect/);
+  gateway.executeOptions = {};
+  // The connector has bound the first key to the first action, so a silent
+  // retry under that key could only conflict.
+  const repeat = (await call(gateway, "post_ticket_comment", ARGS)).result;
+  assert.equal(repeat.structuredContent.replayed, true);
+  assert.match(repeat.content[0].text, /send a new/);
+  const retried = (await call(gateway, "post_ticket_comment", ARGS, { [MCP_META_IDEMPOTENCY_KEY]: "try-2" })).result;
+  assert.equal(retried.structuredContent.outcome, "settled");
+  assert.equal(connector.listComments("tkt_7").length, 1);
+});
+
+const MODERN_META = Object.freeze({
+  [MCP_META_PROTOCOL_VERSION]: "2026-07-28",
+  [MCP_META_CLIENT_CAPABILITIES]: {},
+});
+
+test("a 2026-07-28 client needs no handshake and gets typed, cacheable results", async () => {
+  const { gateway } = createTicketMcpGateway();
+  const send = (method, params = {}, meta = MODERN_META) =>
+    gateway.handleMessage({ jsonrpc: "2.0", id: nextId++, method, params: { ...params, _meta: meta } });
+  const { result: discovered } = await send("server/discover");
+  assert.equal(discovered.resultType, "complete");
+  assert.deepEqual(discovered.supportedVersions, ["2026-07-28", "2025-11-25", "2025-06-18"]);
+  assert.equal(discovered._meta[MCP_META_SERVER_INFO].name, "consequence-rail-mcp-gateway");
+  const { result: listed } = await send("tools/list");
+  assert.equal(listed.tools.length, 2);
+  for (const result of [discovered, listed]) {
+    assert.ok(Number.isInteger(result.ttlMs) && result.ttlMs >= 0);
+    assert.equal(result.cacheScope, "private");
+  }
+  const { result: called } = await send("tools/call", { name: "post_ticket_comment", arguments: ARGS });
+  assert.equal(called.resultType, "complete");
+  assert.equal(called.structuredContent.status, "authorization_required");
+
+  for (const removed of ["initialize", "ping"]) assert.equal((await send(removed)).error.code, -32601);
+  const unsupported = await send("tools/list", {}, { ...MODERN_META, [MCP_META_PROTOCOL_VERSION]: "2099-01-01" });
+  assert.equal(unsupported.error.code, -32022);
+  assert.equal(unsupported.error.data.requested, "2099-01-01");
+  assert.ok(unsupported.error.data.supported.includes("2026-07-28"));
+  const noCapabilities = await send("tools/list", {}, { [MCP_META_PROTOCOL_VERSION]: "2026-07-28" });
+  assert.equal(noCapabilities.error.code, -32602);
+  assert.equal((await send("server/discover", {}, {})).error.code, -32602);
+});
+
+test("the HTTP transport checks the headers a 2026-07-28 request must mirror", async (context) => {
+  const { gateway } = createTicketMcpGateway();
+  const server = createMcpHttpServer({
+    gateway,
+    resource: "http://127.0.0.1/mcp",
+    authorizationServers: ["https://auth.example.test"],
+    verifyToken: () => ({ scopes: [SCOPE_READ, SCOPE_GATED] }),
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  context.after(() => server.close());
+  const post = async (method, params, headers) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer t", ...headers },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    return [response.status, (await response.json()).error?.code];
+  };
+  const version = { "mcp-protocol-version": "2026-07-28" };
+  const read = { name: "list_ticket_comments", arguments: { ticket_id: "tkt_7" }, _meta: MODERN_META };
+  const good = { ...version, "mcp-method": "tools/call", "mcp-name": "list_ticket_comments" };
+  assert.deepEqual(await post("tools/call", read, good), [200, undefined]);
+  const encoded = `=?base64?${Buffer.from("list_ticket_comments").toString("base64")}?=`;
+  assert.deepEqual(await post("tools/call", read, { ...good, "mcp-name": encoded }), [200, undefined]);
+  // The body asks for the gated tool while the headers claim the read-only one.
+  assert.deepEqual(await post("tools/call", { ...read, name: "post_ticket_comment" }, good), [400, -32020]);
+  assert.deepEqual(await post("tools/call", read, { ...good, "mcp-method": "tools/list" }), [400, -32020]);
+  assert.deepEqual(await post("tools/call", read, { "mcp-method": "tools/call", "mcp-name": read.name }), [400, -32020]);
+  assert.deepEqual(await post("nope", { _meta: MODERN_META }, { ...version, "mcp-method": "nope" }), [404, -32601]);
+  assert.deepEqual(await post("tools/list", {}, version), [400, -32602]);
+  assert.deepEqual(await post("tools/list", {}, { "mcp-protocol-version": "2099-01-01" }), [400, -32022]);
+  assert.deepEqual(await post("tools/list", {}, { "mcp-protocol-version": "2025-06-18" }), [200, undefined]);
 });
 
 test("the HTTP transport publishes RFC 9728 metadata and steps up for gated calls", async (context) => {

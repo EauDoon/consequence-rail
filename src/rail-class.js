@@ -101,6 +101,10 @@ function isDefiniteExecutionRefusal(error) {
   }
 }
 
+const REASON_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+// Admitted, but not yet at the connector.
+const REVOCABLE_STATES = new Set(["AUTHORIZED", "RECOURSE_RESERVED", "PERMITTED"]);
+
 export class ConsequenceRail {
   constructor({
     signer,
@@ -143,6 +147,12 @@ export class ConsequenceRail {
       "CONFIG_INVALID",
       "requireRecoveryPreflight must be boolean.",
     );
+    // A truthy non-boolean used to switch the dry-run gate off without a word.
+    assert(
+      typeof requireSimulation === "boolean",
+      "CONFIG_INVALID",
+      "requireSimulation must be boolean.",
+    );
     assert(
       measureRecoveryImplementation === null ||
         typeof measureRecoveryImplementation === "function",
@@ -177,7 +187,7 @@ export class ConsequenceRail {
     this.requireRecoveryPreflight = requireRecoveryPreflight;
     // With requireSimulation, a v0.3 action needs an accepted connector dry
     // run that predicts its postcondition before a permit is issued.
-    this.requireSimulation = requireSimulation === true;
+    this.requireSimulation = requireSimulation;
     // Plans group v0.3 actions into ordered steps with one kill switch.
     this.plans = new Map();
     this.measureRecoveryImplementation = measureRecoveryImplementation;
@@ -602,6 +612,41 @@ export class ConsequenceRail {
     });
     record.permit = signedPermit;
     record.permit_digest = permitDigest;
+    return this.inspect(actionId);
+  }
+
+  /**
+   * Withdraw one admitted action before it executes: the single-action form
+   * of the plan kill switch. An action in AUTHORIZED, RECOURSE_RESERVED or
+   * PERMITTED moves to REVOKED, its permit can no longer be used, and its
+   * reserved recourse is released. An action that already reached the
+   * connector cannot be revoked; it finishes through its own outcome path.
+   */
+  revoke(actionId, options = {}) {
+    assertNoUnknownFields(options, new Set(["reason"]), "Revocation options");
+    const { reason = "OPERATOR_REVOKED" } = options;
+    assert(
+      typeof reason === "string" && REASON_CODE.test(reason),
+      "SCHEMA_INVALID",
+      "reason must be an upper-case code.",
+    );
+    const record = this.get(actionId);
+    assert(
+      REVOCABLE_STATES.has(record.state),
+      "ILLEGAL_TRANSITION",
+      `An action in ${record.state} cannot be revoked.`,
+      { action_id: actionId, state: record.state },
+    );
+    this.transition(record, "REVOKED", reason, {});
+    try {
+      this.finalizeRecourse(record, { release: true, reason });
+    } catch {
+      throw new RailError(
+        "RECOURSE_RELEASE_FAILED",
+        "The action is revoked, but the connector did not release its recourse; the reservation ends at its own expiry.",
+        { action_id: actionId, state: record.state },
+      );
+    }
     return this.inspect(actionId);
   }
 
@@ -1092,6 +1137,11 @@ export class ConsequenceRail {
       trustedKeys: this.connectorTrustedKeys,
       now: this.clock.now(),
     });
+    // The dry run is awaited, so a permit, a halt or a revocation can land in
+    // between. A result accepted after the permit would not be bound into it,
+    // and the exported bundle would fail its own verification.
+    this.assertPlanAllows(record);
+    this.assertState(record, "RECOURSE_RESERVED");
     this.eventStore.append(actionId, "SIMULATION_ACCEPTED", "rail", {
       simulation_digest: checked.simulation_digest,
       predicted_satisfied: checked.predicted_satisfied,
@@ -1167,22 +1217,35 @@ export class ConsequenceRail {
    * Stop a plan. Steps not yet executing are revoked and their recourse is
    * released; nothing in the plan can be authorized, reserved, permitted or
    * executed afterwards. A step already executing finishes its own call.
+   *
+   * Every waiting step is revoked before any connector call, and one failed
+   * release does not stop the others. The plan records each failed release as
+   * PLAN_RECOURSE_RELEASE_FAILED; that reservation then ends at its own expiry.
    */
   haltPlan(planId, { reason = "OPERATOR_HALT", ...rest } = {}) {
     assertNoUnknownFields(rest, new Set(), "Plan halt options");
-    assert(typeof reason === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(reason), "SCHEMA_INVALID", "reason must be an upper-case code.");
+    assert(typeof reason === "string" && REASON_CODE.test(reason), "SCHEMA_INVALID", "reason must be an upper-case code.");
     const plan = this.getPlan(planId);
     this.assertPlanOpen(plan);
     plan.state = "halted";
     plan.halt_reason = reason;
     this.eventStore.append(planId, "PLAN_HALTED", "rail", { reason });
+    const revoked = [];
     for (const actionId of plan.steps) {
       const record = this.actions.get(actionId);
-      if (["AUTHORIZED", "RECOURSE_RESERVED", "PERMITTED"].includes(record.state)) {
+      if (REVOCABLE_STATES.has(record.state)) {
         this.transition(record, "REVOKED", "PLAN_HALTED", { plan_id: planId, reason });
-        if (record.reservation?.connector_commitment) {
-          this.connector.releaseRecourse(record.reservation.connector_commitment.reservation_token);
-        }
+        revoked.push(record);
+      }
+    }
+    for (const record of revoked) {
+      try {
+        this.finalizeRecourse(record, { release: true, reason: "PLAN_HALTED" });
+      } catch {
+        this.eventStore.append(planId, "PLAN_RECOURSE_RELEASE_FAILED", "rail", {
+          step: record.proposal.plan.step,
+          action_id: record.action_id,
+        });
       }
     }
     return this.inspectPlan(planId);
@@ -1193,6 +1256,12 @@ export class ConsequenceRail {
    * the first with each step's reserved remedy. Each undo is verified against
    * that step's unwind postcondition before the next one starts; the first
    * step that does not verify stops the unwind.
+   *
+   * The plan ends as unwound only when no step left an effect behind. A step
+   * that closed on its own before the unwind can have done so: a compensated
+   * step was repaired back to its intended effect, and a disputed one is
+   * unresolved. Neither has recourse left to run, so the plan then ends as
+   * unwind_incomplete and names those steps in residual_steps.
    */
   async unwindPlan(planId) {
     const plan = this.getPlan(planId);
@@ -1223,9 +1292,25 @@ export class ConsequenceRail {
         return this.inspectPlan(planId);
       }
     }
+    const residual = this.residualPlanSteps(plan);
+    if (residual.length > 0) {
+      plan.state = "unwind_incomplete";
+      this.eventStore.append(planId, "PLAN_UNWIND_INCOMPLETE", "rail", { residual_steps: residual });
+      return this.inspectPlan(planId);
+    }
     plan.state = "unwound";
     this.eventStore.append(planId, "PLAN_UNWOUND", "rail", {});
     return this.inspectPlan(planId);
+  }
+
+  /** Steps that closed with a possible effect that the unwind did not undo. */
+  residualPlanSteps(plan) {
+    return plan.steps.flatMap((actionId, index) => {
+      const record = this.actions.get(actionId);
+      const outcome = record.receipt?.outcome;
+      const undone = record.unwinding === true && outcome === "compensated";
+      return outcome && !undone ? [index + 1] : [];
+    });
   }
 
   /**
@@ -1262,6 +1347,7 @@ export class ConsequenceRail {
       plan_id: plan.plan_id,
       state: plan.state,
       halt_reason: plan.halt_reason,
+      ...(plan.state === "unwind_incomplete" ? { residual_steps: this.residualPlanSteps(plan) } : {}),
       steps: plan.steps.map((actionId, index) => {
         const record = this.actions.get(actionId);
         return {

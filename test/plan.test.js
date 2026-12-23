@@ -94,6 +94,65 @@ test("an undo that does not verify stops the unwind and leaves earlier steps hel
   assert.equal(verify(runtime.rail.exportBundle(first, { profile: "audit" })).valid, true);
 });
 
+const activeComments = ({ connector }) => connector.comments.filter((comment) => comment.status === "active").length;
+
+test("an unwind never claims a plan is undone while a closed step left its effect", async () => {
+  for (const { finish, outcome } of [
+    {
+      // Posted twice, then repaired back to the one intended comment.
+      outcome: "compensated",
+      finish: async (rail, actionId) => {
+        await rail.execute(actionId, { fault: "duplicate" });
+        await rail.verifyOutcome(actionId);
+        await rail.remediate(actionId);
+      },
+    },
+    {
+      outcome: "disputed",
+      finish: async (rail, actionId) => {
+        await rail.execute(actionId);
+        await rail.verifyOutcome(actionId, { fault: "stale-evidence" });
+      },
+    },
+  ]) {
+    const runtime = planRuntime();
+    const { rail } = runtime;
+    await startPlanStep(runtime, 1);
+    const second = await startPlanStep(runtime, 2, { run: false });
+    await finish(rail, second);
+    assert.equal(rail.inspect(second).outcome, outcome);
+    const plan = await rail.unwindPlan(PLAN_DEMO_ID);
+    assert.equal(plan.state, "unwind_incomplete");
+    assert.deepEqual(plan.residual_steps, [2]);
+    assert.equal(activeComments(runtime), 1, "step 1 is undone and step 2 is not");
+    const last = rail.planEvents(PLAN_DEMO_ID).at(-1);
+    assert.equal(last.event_type, "PLAN_UNWIND_INCOMPLETE");
+    assert.deepEqual(last.payload.residual_steps, [2]);
+  }
+});
+
+test("one failed recourse release does not leave a later step runnable", async () => {
+  const runtime = planRuntime();
+  const { rail, connector } = runtime;
+  const first = await startPlanStep(runtime, 1, { run: false });
+  const second = await startPlanStep(runtime, 2, { run: false });
+  const release = connector.releaseRecourse.bind(connector);
+  let calls = 0;
+  connector.releaseRecourse = (token) => {
+    calls += 1;
+    if (calls === 1) throw new Error("connector is down");
+    return release(token);
+  };
+  const plan = rail.haltPlan(PLAN_DEMO_ID);
+  assert.deepEqual(plan.steps.map((step) => step.state), ["REVOKED", "REVOKED"]);
+  await assert.rejects(rail.execute(second), { code: "PLAN_HALTED" });
+  assert.equal(connector.executeCalls, 0);
+  const failures = rail.planEvents(PLAN_DEMO_ID).filter((event) => event.event_type === "PLAN_RECOURSE_RELEASE_FAILED");
+  assert.deepEqual(failures.map((event) => event.payload), [{ step: 1, action_id: first }]);
+  const token = rail.get(second).reservation.connector_commitment.reservation_token;
+  assert.equal(connector.recourseStatus(token).status, "released");
+});
+
 test("plan membership and the kill switch are enforced at every step", async () => {
   const runtime = createTicketRuntime();
   const { rail, clock } = runtime;
