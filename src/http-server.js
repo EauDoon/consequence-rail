@@ -200,6 +200,7 @@ function errorStatus(error) {
   ) return 403;
   if (error.code === "RATE_LIMITED") return 429;
   if (error.code === "ACTION_CAPACITY_REACHED") return 503;
+  if (error.code === "RECOURSE_RELEASE_FAILED") return 502;
   if (
     error.code === "SCHEMA_INVALID" ||
     error.code === "ACTION_CLASS_UNREGISTERED" ||
@@ -208,6 +209,7 @@ function errorStatus(error) {
   ) return 422;
   if (
     error.code === "ILLEGAL_TRANSITION" ||
+    error.code === "ACTION_EXISTS" ||
     error.code === "PERMIT_USED" ||
     error.code === "MODE_NOT_EXECUTABLE" ||
     error.code === "IDEMPOTENCY_CONFLICT"
@@ -452,6 +454,7 @@ export function createReferenceServer({
           "verify-outcome",
           "remediate",
           "reconcile-remedy",
+          "revoke",
         ]);
         if (!knownOperations.has(operation)) {
           throw requestError("ROUTE_NOT_FOUND", "Route was not found.");
@@ -490,6 +493,10 @@ export function createReferenceServer({
         if (operation === "permit") {
           await readEmptyJson(request);
           send(response, 200, rail.issuePermit(actionId));
+          return;
+        }
+        if (operation === "revoke") {
+          send(response, 200, rail.revoke(actionId, await readJson(request)));
           return;
         }
         if (operation === "execute") {

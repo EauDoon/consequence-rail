@@ -99,7 +99,17 @@ Simulation evidence does not add a state either. While an action is
 `RECOURSE_RESERVED`, the rail may accept a signed connector dry run
 (`SIMULATION_ACCEPTED`). The transition to `PERMITTED` MUST fail when an
 accepted dry run predicts the postcondition fails or has gone stale, and the
-permit then binds the simulation digest.
+permit then binds the simulation digest. A dry run that finishes after the
+action has left `RECOURSE_RESERVED` MUST be refused.
+
+## Revoking one action
+
+An action in `AUTHORIZED`, `RECOURSE_RESERVED` or `PERMITTED` may be withdrawn.
+It moves to `REVOKED` with the caller's reason code, its permit can no longer
+be used, and its reserved recourse is released. In any later state the request
+MUST fail with `ILLEGAL_TRANSITION`, because the connector may already have
+been called. If the connector cannot release the recourse, the action stays
+`REVOKED` and the reservation ends at its own expiry.
 
 ## Plans and unwind
 
@@ -112,7 +122,9 @@ Halting the plan is a kill switch: steps in `AUTHORIZED`,
 `RECOURSE_RESERVED` or `PERMITTED` move to `REVOKED` with reason
 `PLAN_HALTED` and their recourse is released, and authorize, reserve, permit
 and execute on any step of the plan fail with `PLAN_HALTED`. A step already
-`EXECUTING` finishes its own call.
+`EXECUTING` finishes its own call. Every waiting step is revoked before any
+recourse is released. A release that fails is recorded as
+`PLAN_RECOURSE_RELEASE_FAILED` and does not stop the others.
 
 Unwinding a halted plan visits held steps from the last to the first. Each
 moves `SATISFIED -> UNWIND_DUE` with reason `PLAN_UNWIND` and then follows the
@@ -120,7 +132,16 @@ remedy path above with its reserved remedy. Post-unwind evidence is evaluated
 against the step's `plan.unwind_postcondition` instead of its postcondition,
 and parameter bindings do not apply to it. A verified undo closes the step as
 `compensated`. The first step that does not verify closes as `disputed` and
-stops the unwind; earlier steps stay held until the plan is committed.
+stops the unwind; earlier steps stay held until the plan is committed. A step
+whose connector cannot be reached stops it too, and stays open until it is
+finished on its own.
+
+The plan ends as `unwound` only when no step left an effect behind. A step that
+closed before the unwind may have done so: a `compensated` step was repaired to
+its approved effect, and a `disputed` step is unresolved. A step that executed
+but could not be closed counts too. The plan then ends as
+`unwind_incomplete`, records `PLAN_UNWIND_INCOMPLETE` and lists those steps in
+`residual_steps` for a person to handle.
 
 ## Ambiguous execution
 

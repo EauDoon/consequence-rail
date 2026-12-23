@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { checkConnector } from "../src/connector-check.js";
 import { DEMO_FAULTS, runIrreversibleDemo, runRefundDemo } from "../src/demo.js";
 import {
   INVENTORY_DEMO_FAULTS,
@@ -41,6 +45,32 @@ function assertFlags(options, allowed) {
       throw usage(`Flag --${name} is not valid for this command.`);
     }
   }
+}
+
+async function runConnectorCheck(file, options) {
+  const path = resolve(file);
+  if (!existsSync(path)) {
+    throw new RailError("ARTIFACT_NOT_FOUND", "The connector module was not found.", { file });
+  }
+  let harness;
+  try {
+    ({ default: harness } = await import(pathToFileURL(path).href));
+  } catch (error) {
+    throw new RailError("CONNECTOR_MODULE_INVALID", `The connector module did not load: ${error?.message ?? error}`, { file });
+  }
+  if (typeof harness !== "function") {
+    throw new RailError("CONNECTOR_MODULE_INVALID", "The connector module must export a harness function as default.", { file });
+  }
+  const report = await checkConnector(harness);
+  if (!report.passed) process.exitCode = 1;
+  if (options.json) {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    return;
+  }
+  for (const { status, title, detail } of report.checks) {
+    process.stdout.write(`${status.padEnd(7)} ${title}${detail ? `\n        ${detail}` : ""}\n`);
+  }
+  process.stdout.write(`connector_check: ${report.passed ? "pass" : "fail"}\n`);
 }
 
 function printHelp() {
@@ -127,6 +157,7 @@ Usage:
   crctl case restore <new-dir> <archive.json> --expect-digest <head>
   crctl case continue <new-dir> <prior-dir> <actor> --expect-digest <head>
   crctl trust demo [--out <new-file>]
+  crctl connector check <module.js> [--json]
   crctl --help
   crctl --version
 
@@ -182,6 +213,13 @@ Trust:
   caller_supplied_keys with the file's trust_config_digest. The file format is
   consequence-rail/trusted-keys/v0.1. crctl trust demo prints the demonstration
   keys in that format, as a template.
+
+Connector check:
+  connector check imports the module and calls its default export, a harness
+  that returns { connector, resource_id, parameters, cleanup } on a scratch
+  target. It then performs and undoes real effects there under injected faults.
+  Importing runs the module's code, so check only modules you trust. The guide
+  is docs/connector-guide.md, with a working module in examples/.
 
 Receipt profiles:
   bundle verify and verify-many demand the audit profile and refuse a receipt
@@ -844,6 +882,17 @@ async function main() {
     requireNoExtra(positional, 2, "trust demo");
     assertFlags(options, new Set(["json", "out"]));
     printReport(serializeArtifact(demoTrustConfig()), options.out);
+    return;
+  }
+
+  if (command === "connector") {
+    if (subcommand !== "check") {
+      throw usage("Missing or unknown connector command. Expected check.");
+    }
+    if (!target) throw usage("connector check needs a module file.");
+    requireNoExtra(positional, 3, "connector check");
+    assertFlags(options, new Set(["json"]));
+    await runConnectorCheck(target, options);
     return;
   }
 
