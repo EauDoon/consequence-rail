@@ -11,6 +11,8 @@ of the package version below.
 
 ## [Unreleased]
 
+- List open issues needing an owner with `case queue --unassigned`, separately from personal tasks.
+
 - Compare the case queue with a recorded revision and list the next steps for an operator label.
 
 - Compare synthetic plan outcomes step by step with `demo plan --compare` and filter the exercise catalog by exact `--fault` label.

@@ -252,10 +252,23 @@ test("queue compares recorded revisions and routes only the next work for a labe
   const { workspace, queue, mutate, status } = openCase(dir, manifest);
   const view = (...flags) => success("case", "queue", workspace, ...flags);
   const steps = actor => view("--next-for", actor).next_steps.map(row => row.action);
+  assert.deepEqual(view("--unassigned").assignment_queue, []);
   mutate("scan", "reader");
   const missing = queue()[0];
   assert.deepEqual(steps("alex"), []);
+  assert.equal(Object.hasOwn(view(), "assignment_queue"), false);
+  const initial = status();
+  const pending = view("--unassigned", "--since-revision", "1", "--next-for", "alex",
+    "--expect-digest", initial.head);
+  assert.deepEqual(pending.next_steps, []);
+  assert.deepEqual(pending.assignment_queue, [{ id: missing.id, reason: missing.reason,
+    blocking: true, owner: null, status: "open", action: "assign" }]);
+  rejected("case", "queue", workspace, "--unassigned=false");
+  rejected("case", "status", workspace, "--unassigned");
+  assert.equal(status().head, initial.head);
   mutate("assign", "lead", missing.id, "alex");
+  rejected("case", "queue", workspace, "--unassigned", "--expect-digest", initial.head);
+  assert.deepEqual(view("--unassigned").assignment_queue, []);
   const pinned = status();
   assert.deepEqual(steps("alex"), ["correct_and_rescan"]);
   mutate("scan", "reader", artifact);
