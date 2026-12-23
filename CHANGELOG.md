@@ -11,6 +11,30 @@ of the package version below.
 
 ## [Unreleased]
 
+### Connect your own tool
+
+- `defineConnector` builds a connector from four functions: perform, find, observe and remedy. It handles commitments, reservations, idempotency keys, permits and evidence. The [connector guide](docs/connector-guide.md) and `examples/notes-connector.js` show a complete one.
+- `runAction` takes a proposal to its outcome in one call. `finishAction` picks up an action whose target did not answer.
+- `crctl connector check <module>` runs a connector through seven checks with injected faults on a scratch target.
+- `src/index.js` is the public entry point. The package has `exports` and `bin` entries, so it can be installed from GitHub and run with `npx`. It is still not published to npm.
+- `docs/index.html` is an interactive console: seven recorded runs on a track diagram, and a receipt verifier that runs in the browser.
+- `rail.revoke` and `POST /v0/actions/{action_id}/revoke` withdraw one action before it executes and release its recourse.
+
+### Fixed
+
+- A plan no longer ends as `unwound` when a step that closed earlier, as compensated or disputed, left its effect in place. It ends as `unwind_incomplete` and lists those steps.
+- Halting a plan now revokes every waiting step even if the connector fails to release one reservation. Before, the halt stopped there and left later steps permitted.
+- A dry run that finishes after the permit is refused. Before, it produced a bundle that failed its own verification.
+- A `requireSimulation` value that is not boolean is refused. Before, a value such as `"yes"` turned the check off.
+- The MCP gateway now implements revision 2026-07-28, which it already advertised: `server/discover`, per-request `_meta`, result types, cache hints, and header checks over HTTP. `initialize` negotiates only the handshake revisions, 2025-11-25 and 2025-06-18.
+- A gated MCP call that waited past its expiry is proposed again. Before, it returned the same expired action until the gateway restarted.
+- Repeating a finished MCP call returns its recorded result with `replayed: true`. Before, it returned `ACTION_EXISTS` or `IDEMPOTENCY_CONFLICT`.
+- An MCP call refused between authorization and execution releases its recourse at once.
+- The sidecar answers a duplicate proposal with 409. Before, it answered 400.
+- Source links in the architecture atlas work when the page is hosted.
+
+### Command line and reviews
+
 - List open issues needing an owner with `case queue --unassigned`, separately from personal tasks.
 
 - Compare the case queue with a recorded revision and list the next steps for an operator label.

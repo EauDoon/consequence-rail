@@ -115,14 +115,14 @@ export async function prepareTicket(runtime) {
  * close with a signed v0.3 receipt. Unknown outcomes reconcile instead of
  * retrying.
  */
-export async function runTicketDemo({ fault = "none", assuranceMode = "enforced" } = {}) {
+export async function runTicketDemo({ fault = "none", assuranceMode = "enforced", runtimeOptions = {} } = {}) {
   if (!TICKET_DEMO_FAULTS.includes(fault)) {
     throw new RailError(
       "FAULT_UNKNOWN",
       `Unknown demo fault: ${fault}. Expected one of: ${TICKET_DEMO_FAULTS.join(", ")}.`,
     );
   }
-  const runtime = createTicketRuntime({ assuranceMode });
+  const runtime = createTicketRuntime({ ...runtimeOptions, assuranceMode });
   const { actionId } = await prepareTicket(runtime);
 
   const remedyPhase = fault.startsWith("remedy-") || fault.startsWith("post-remedy-");

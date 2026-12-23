@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consequence Rail: a way back for every agent action</title>
+<meta name="description" content="Watch an agent action go wrong, and see the remedy that was reserved before it ran. Real recorded runs, checked in your browser.">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="console/console.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <div class="wrap bar-row">
+    <a class="brand" href="#main">Consequence Rail</a>
+    <nav aria-label="Page">
+      <a href="#check">Receipt</a>
+      <a href="#connect">Connect</a>
+      <a href="https://github.com/EauDoon/consequence-rail">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero wrap">
+  <h1>Every agent action needs a way back.</h1>
+  <p class="lede">Consequence Rail reserves a remedy before an agent acts, checks the result, then signs what happened.</p>
+  <p class="actions"><a class="button primary" href="#connect">Connect a tool</a> <a class="button" href="https://github.com/EauDoon/consequence-rail">View source</a></p>
+</section>
+
+<section class="wrap" aria-labelledby="panel-title">
+  <div class="panel" id="panel">
+    <div class="panel-head">
+      <h2 id="panel-title">An agent posts one comment on a support ticket. Pick what happens.</h2>
+      <div class="incidents" id="incidents" role="group" aria-label="What happens"></div>
+    </div>
+    <div class="track" id="track"></div>
+    <div class="transport">
+      <button type="button" class="button primary" id="play">Play</button>
+      <button type="button" class="button" id="back">Back</button>
+      <button type="button" class="button" id="step">Step</button>
+      <input type="range" id="scrub" min="0" value="0" step="1" aria-label="Position in the run">
+      <output id="count" for="scrub"></output>
+    </div>
+    <div class="readouts">
+      <div class="now">
+        <h3 id="now-title"></h3>
+        <p id="now-text"></p>
+        <p class="raw" id="now-raw"></p>
+      </div>
+      <div>
+        <h3 id="calls-title">Calls to the ticket tool</h3>
+        <dl class="calls" id="calls"></dl>
+      </div>
+      <div>
+        <h3 id="ticket-title">On the ticket</h3>
+        <ul class="ticket" id="ticket"></ul>
+      </div>
+    </div>
+    <noscript><p class="notice">This panel needs JavaScript. The same runs are in the command line: <code>node ./cmd/crctl.js demo ticket --fault duplicate</code></p></noscript>
+  </div>
+  <p class="caption">These runs were recorded from the real engine with a synthetic ticket tool. <a href="https://github.com/EauDoon/consequence-rail/blob/main/scripts/build-console-data.js">See how they are recorded.</a></p>
+</section>
+
+<section class="wrap split" id="check" aria-labelledby="check-title">
+  <div class="check-copy">
+    <h2 id="check-title">Check the receipt yourself</h2>
+    <p>Your browser recomputes every hash and checks every signature. Nothing is uploaded. Change one value and see which check catches it.</p>
+    <div class="tampers" id="tampers" role="group" aria-label="Change the bundle"></div>
+    <details>
+      <summary>Check a bundle of your own</summary>
+      <label for="own">Paste a bundle, or choose a file</label>
+      <textarea id="own" rows="5" spellcheck="false" placeholder='{ "schema_version": "consequence-rail/settlement-bundle/v0.3" }'></textarea>
+      <input type="file" id="own-file" accept="application/json,.json" aria-label="Choose a bundle file">
+      <p><button type="button" class="button" id="own-check">Check this bundle</button></p>
+      <p class="hint">This page trusts only the public demo keys, for example a bundle from <code>crctl demo ticket --out ticket.json</code>. For your own keys, use <code>crctl bundle verify --trusted-keys</code>.</p>
+    </details>
+  </div>
+  <div class="slip" id="slip">
+    <p class="verdict" id="verdict" role="status">Checking</p>
+    <dl class="facts" id="facts"></dl>
+    <ul class="checks" id="checks"></ul>
+    <p class="hint">These are integrity checks. The command line also replays the lifecycle rules: <code>crctl bundle verify</code></p>
+  </div>
+</section>
+
+<section class="wrap" id="connect" aria-labelledby="connect-title">
+  <h2 id="connect-title">Put your own tool on the rail</h2>
+  <p class="section-lede">Node.js 20 or newer, no other packages. You describe the effect, how to find it again, how to read it and how to undo it. The rail does the rest.</p>
+  <div class="connect">
+    <div class="tabs" role="tablist" aria-label="Ways to connect" id="tabs">
+      <button type="button" role="tab" id="tab-connector" aria-controls="pane-connector" aria-selected="true"><strong>Describe the tool</strong><span>Four functions and a parameter list</span></button>
+      <button type="button" role="tab" id="tab-run" aria-controls="pane-run" aria-selected="false" tabindex="-1"><strong>Run an action</strong><span>One call from proposal to receipt</span></button>
+      <button type="button" role="tab" id="tab-mcp" aria-controls="pane-mcp" aria-selected="false" tabindex="-1"><strong>Give it to an agent</strong><span>As a gated MCP tool</span></button>
+      <button type="button" role="tab" id="tab-check" aria-controls="pane-check" aria-selected="false" tabindex="-1"><strong>Prove it works</strong><span>Seven checks with faults injected</span></button>
+    </div>
+    <div class="panes">
+      <div class="pane" role="tabpanel" id="pane-connector" aria-labelledby="tab-connector" tabindex="0">
+<pre><code>import { defineConnector } from "consequence-rail";
+
+const connector = defineConnector({
+  name: "notes-file",
+  resource_type: "notebook",
+  action: {
+    action_type: "local.note.append/v1",
+    parameters: { text: { type: "string", max_length: 500 } },
+    recourse: { scope_field: "max_quantity", covers_parameter: null, kinds: ["reverse"] },
+    evidence_bindings: [{ fact: "text", parameter: "text" }],
+  },
+  remedy_capability: "remove-lines",
+  remedy_limit: 1,
+  postcondition: ({ text }) =&gt; ({ lines: 1, text }),
+
+  perform: ({ parameters, key }) =&gt; appendLine(key, parameters.text),
+  find:    ({ key }) =&gt; lineExists(key),
+  observe: ({ key }) =&gt; readLines(key),
+  remedy:  ({ key, limit }) =&gt; removeExtraLines(key, limit),
+}, { signer });</code></pre>
+        <p>The complete module writes to a real file: <a href="https://github.com/EauDoon/consequence-rail/blob/main/examples/notes-connector.js">examples/notes-connector.js</a>. The <a href="https://github.com/EauDoon/consequence-rail/blob/main/docs/connector-guide.md">connector guide</a> explains each field.</p>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-run" aria-labelledby="tab-run" tabindex="0" hidden>
+<pre><code>import { ConsequenceRail, runAction, SystemClock } from "consequence-rail";
+
+const rail = new ConsequenceRail({
+  signer: railSigner,
+  clock: new SystemClock(),
+  connector,
+  connectorTrustedKeys: connector.trustedKeys(),
+  actionClasses: [connector.actionClass],
+});
+
+const result = await runAction(rail, {
+  ...connector.action({
+    resource_id: "notes",
+    parameters: { text: "Call the supplier back" },
+    subject: { type: "agent", id: "ops-agent" },
+    idempotency_key: "task-118",
+  }),
+  authorize: ({ proposal }) =&gt; myPolicy(proposal),
+});
+
+result.outcome; // "settled", "compensated" or "disputed"</code></pre>
+        <p>If the target stops answering, the action stays open and <code>finishAction</code> asks it again later. It never runs twice.</p>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-mcp" aria-labelledby="tab-mcp" tabindex="0" hidden>
+<pre><code>{
+  "mcpServers": {
+    "consequence-rail": {
+      "command": "npx",
+      "args": ["-y", "--package=github:EauDoon/consequence-rail",
+               "consequence-rail-mcp", "--demo-authorizer"]
+    }
+  }
+}</code></pre>
+        <p>This demo server gives any MCP client one free tool and one gated tool. To gate your own, pass <code>connector.tool({ name, description })</code> to <code>McpGateway</code>.</p>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-check" aria-labelledby="tab-check" tabindex="0" hidden>
+<pre><code>git clone https://github.com/EauDoon/consequence-rail
+cd consequence-rail
+node ./cmd/crctl.js connector check examples/notes-connector.js</code></pre>
+        <p>The check duplicates the effect, drops responses, reuses a key and unwinds a plan, all on a scratch target. Point it at your own module when it passes on ours.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap limits" aria-labelledby="limits-title">
+  <h2 id="limits-title">What a receipt can tell you</h2>
+  <table>
+    <thead><tr><th scope="col">It shows</th><th scope="col">You still need to judge</th></tr></thead>
+    <tbody>
+      <tr><td>A remedy was reserved before the tool was called</td><td>Whether that remedy is enough for your risk</td></tr>
+      <tr><td>What the tool reported afterward, and when</td><td>Whether the tool's report is true</td></tr>
+      <tr><td>Nobody edited the record after it was signed</td><td>Who holds the signing keys</td></tr>
+      <tr><td>The result met the condition set in advance</td><td>Any legal or financial meaning</td></tr>
+    </tbody>
+  </table>
+  <p>This is an experimental reference runtime. Read the <a href="https://github.com/EauDoon/consequence-rail/blob/main/docs/threat-model.md">threat model</a> before you rely on it.</p>
+</section>
+</main>
+
+<footer class="wrap foot">
+  <p><a href="architecture-atlas.html">Architecture atlas</a> <a href="https://github.com/EauDoon/consequence-rail/blob/main/api/openapi.json">API</a> <a href="https://github.com/EauDoon/consequence-rail/blob/main/SECURITY.md">Security</a> <a href="https://github.com/EauDoon/consequence-rail/blob/main/LICENSE">Apache License 2.0</a></p>
+</footer>
+<script src="console/data.js"></script>
+<script src="console/verify.js"></script>
+<script src="console/app.js"></script>
+</body>
+</html>

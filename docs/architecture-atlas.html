@@ -102,7 +102,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; color: 
   .tools button { padding-inline: 6px }
 }
 </style>
-<header><a class="brand" href="../README.md">EAUDOON / CONSEQUENCE RAIL</a>
+<header><a class="brand" href="index.html">EAUDOON / CONSEQUENCE RAIL</a>
 <div class="intro"><h1>Architecture atlas</h1><p>Trace the gates and evidence behind a signed settlement receipt.</p></div></header>
 <main>
 <section class="workspace" id="workspace" aria-label="Interactive architecture explorer" hidden>
@@ -117,14 +117,14 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; color: 
 </section>
 <h2>Component directory</h2>
 <table><thead><tr><th scope="col">Component</th><th scope="col">Stage</th><th scope="col">Responsibility</th></tr></thead><tbody id="directory">
-<tr id="proposal" data-point="-255 42 -75"><th scope="row"><a href="../spec/model.md">Action proposal</a></th><td>Admission</td><td>An immutable description binds the target, parameters, evidence plan and expiry to one digest.</td></tr>
-<tr id="policy" data-point="-115 105 15"><th scope="row"><a href="../docs/architecture.md#policy-adapter">Policy decision</a></th><td>Admission</td><td>The caller supplies a decision and its policy digest. The reference sidecar accepts this input for its synthetic connector.</td></tr>
-<tr id="reserve" data-point="-80 -5 -120"><th scope="row"><a href="../spec/schemas/recourse-reservation.schema.json">Recourse reservation</a></th><td>Admission</td><td>The connector signs a commitment covering a bounded remedy for the exact action. The rail checks its status again before use.</td></tr>
+<tr id="proposal" data-point="-255 42 -75"><th scope="row"><a href="https://github.com/EauDoon/consequence-rail/blob/main/spec/model.md">Action proposal</a></th><td>Admission</td><td>An immutable description binds the target, parameters, evidence plan and expiry to one digest.</td></tr>
+<tr id="policy" data-point="-115 105 15"><th scope="row"><a href="https://github.com/EauDoon/consequence-rail/blob/main/docs/architecture.md#policy-adapter">Policy decision</a></th><td>Admission</td><td>The caller supplies a decision and its policy digest. The reference sidecar accepts this input for its synthetic connector.</td></tr>
+<tr id="reserve" data-point="-80 -5 -120"><th scope="row"><a href="https://github.com/EauDoon/consequence-rail/blob/main/spec/schemas/recourse-reservation.schema.json">Recourse reservation</a></th><td>Admission</td><td>The connector signs a commitment covering a bounded remedy for the exact action. The rail checks its status again before use.</td></tr>
 <tr id="drill" data-point="43 -95 -55"><th scope="row"><a href="recovery-evidence.md">Recovery drill</a></th><td>Recovery</td><td>Where policy requires preflight, an isolated fixture supplies a signed drill bundle. The rail checks its bindings, qualification and freshness.</td></tr>
-<tr id="permit" data-point="40 30 50"><th scope="row"><a href="../spec/schemas/action-permit.schema.json">Action permit</a></th><td>Admission</td><td>The rail issues a single-use permit after the required gates pass. The permit expires and binds the action and reservation.</td></tr>
-<tr id="execute" data-point="205 95 25"><th scope="row"><a href="../spec/state-machine.md">Connector execution</a></th><td>Settlement</td><td>The protected connector consumes the authorized operation. Ambiguous execution is reconciled through status before proceeding.</td></tr>
-<tr id="evidence" data-point="210 -15 -90"><th scope="row"><a href="../src/postconditions.js">Outcome evidence</a></th><td>Settlement</td><td>The rail checks the source, resource and freshness of the observed state and evaluates the declared postcondition.</td></tr>
-<tr id="receipt" data-point="148 -118 65"><th scope="row"><a href="../spec/schemas/settlement-receipt.schema.json">Settlement receipt</a></th><td>Settlement</td><td>Closing binds a technical outcome to the signed event chain. A verified remedy can yield compensation. An unresolved result may be disputed.</td></tr>
+<tr id="permit" data-point="40 30 50"><th scope="row"><a href="https://github.com/EauDoon/consequence-rail/blob/main/spec/schemas/action-permit.schema.json">Action permit</a></th><td>Admission</td><td>The rail issues a single-use permit after the required gates pass. The permit expires and binds the action and reservation.</td></tr>
+<tr id="execute" data-point="205 95 25"><th scope="row"><a href="https://github.com/EauDoon/consequence-rail/blob/main/spec/state-machine.md">Connector execution</a></th><td>Settlement</td><td>The protected connector consumes the authorized operation. Ambiguous execution is reconciled through status before proceeding.</td></tr>
+<tr id="evidence" data-point="210 -15 -90"><th scope="row"><a href="https://github.com/EauDoon/consequence-rail/blob/main/src/postconditions.js">Outcome evidence</a></th><td>Settlement</td><td>The rail checks the source, resource and freshness of the observed state and evaluates the declared postcondition.</td></tr>
+<tr id="receipt" data-point="148 -118 65"><th scope="row"><a href="https://github.com/EauDoon/consequence-rail/blob/main/spec/schemas/settlement-receipt.schema.json">Settlement receipt</a></th><td>Settlement</td><td>Closing binds a technical outcome to the signed event chain. A verified remedy can yield compensation. An unresolved result may be disputed.</td></tr>
 <tr id="verify" data-point="-135 -118 95"><th scope="row"><a href="offline-review.md">Offline verification</a></th><td>Review</td><td>Caller-selected trusted keys check artifact integrity. An audit bundle also supports replay of the lifecycle and its evidence.</td></tr>
 </tbody></table>
 <details><summary>Directed connections</summary><ul id="relationships">

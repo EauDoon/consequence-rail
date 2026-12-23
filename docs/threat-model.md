@@ -48,6 +48,21 @@ gated call also needs the `rail.tools.gated` OAuth scope; a token with only
 Residual risk: token validation is the operator's `verifyToken` hook. It must
 check issuer, audience and expiry; the reference never issues tokens.
 
+### Repeated calls over MCP
+
+Threat: a client loses a response and sends the call again, so the effect
+happens twice. Or an intermediary routes on headers that disagree with the body.
+
+Control: the gateway answers a repeat of the same tool, arguments and
+idempotency key with the recorded result, and never calls the connector again.
+If the first call ended in `UNKNOWN`, the repeat asks the connector for its
+status. A call refused before execution releases its recourse. On revision
+2026-07-28 the HTTP transport refuses headers that do not match the body.
+
+Residual risk: the last 1,000 results are held in memory, for all callers of
+one gateway. After a restart, or once a result is dropped, protection rests on
+the event log and on the connector's own idempotency.
+
 ### Self-authorization
 
 Threat: the agent that proposes an action also calls `authorize` with
@@ -83,10 +98,12 @@ Threat: an agent keeps taking steps after one of them shows the plan is
 wrong, or completed steps leave a half-done state that nobody undoes.
 
 Control: steps of a plan stay held with recourse reserved until the plan is
-committed. `haltPlan` revokes waiting steps and makes every later authorize,
+committed. `haltPlan` revokes every waiting step before it releases any
+recourse, so a failed release cannot leave a step runnable, and it makes every later authorize,
 reserve, permit and execute fail with `PLAN_HALTED`. `unwindPlan` undoes held
 steps in reverse order, verifies each undo, and stops at the first that does
-not verify instead of undoing earlier steps on a broken base.
+not verify instead of undoing earlier steps on a broken base. A plan with a
+step whose effect remains ends as `unwind_incomplete`, never as `unwound`.
 
 Residual risk: a step already executing finishes its call. Holding keeps
 recourse reserved only until the reservation expires, so a long plan must
