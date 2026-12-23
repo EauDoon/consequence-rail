@@ -55,8 +55,8 @@ happens twice. Or an intermediary routes on headers that disagree with the body.
 
 Control: the gateway answers a repeat of the same tool, arguments and
 idempotency key with the recorded result, and never calls the connector again.
-If the first call ended in `UNKNOWN`, the repeat asks the connector for its
-status. A call refused before execution releases its recourse. On revision
+If the first call left the action open, the repeat finishes it: it asks the
+connector for the status, or runs the reserved remedy that is due. A call refused before execution releases its recourse. On revision
 2026-07-28 the HTTP transport refuses headers that do not match the body.
 
 Residual risk: the last 1,000 results are held in memory, for all callers of

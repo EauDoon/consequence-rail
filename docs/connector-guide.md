@@ -85,10 +85,12 @@ const result = await runAction(rail, {
 | `CLOSED` | `disputed` | The result or the remedy could not be confirmed. A person decides. |
 | `FAILED` | `null` | The connector confirmed that nothing took effect. |
 | `DENIED` | `null` | Your policy said no. Nothing was reserved. |
-| `UNKNOWN` | `null` | The target did not answer. Call `finishAction(rail, result.action_id)` later. |
+| `UNKNOWN` or `REMEDY_UNKNOWN` | `null` | The target did not answer. Call `finishAction(rail, result.action_id)` later. |
 
 If the rail refuses before the call, `runAction` throws a `RailError` with a
-`code`, releases the reservation and leaves the action `REVOKED`.
+`code`, releases the reservation and leaves the action `REVOKED`. If the
+connector fails later, while the case is being finished, `runAction` passes that
+error on and the action stays open: call `finishAction` to continue.
 
 Use your own Ed25519 keys through `createSigner`. The rail and the connector
 need separate ones. The demo signers are public and prove nothing.
@@ -120,10 +122,14 @@ node ./cmd/crctl.js connector check examples/notes-connector.js
 
 Your module's default export is a harness: an async function that receives
 `{ clock, syntheticFaults }` and returns `{ connector, resource_id, parameters,
-cleanup }` on a **scratch target**. The check calls it once for each test and
+count, cleanup }` on a **scratch target**. The check calls it once for each test and
 makes real changes there. It covers a normal call, the dry run, a duplicated
 effect, a lost response, a request that never arrived, a reused key after a
 restart, and a plan unwind.
+
+`cleanup` and `count` are optional. If your target ignores a repeated key by
+itself, the duplicated call settles with nothing to repair. The check then needs
+`count(key)`, which reads the number of effects without using the connector.
 
 A pass shows that the connector behaves under those faults on that target. It
 says nothing about load, partial outages or the target's own guarantees.

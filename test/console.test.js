@@ -93,6 +93,52 @@ test("the page verifier catches a change to every signed part", async () => {
   await assert.rejects(verifier.verifyIntegrity({}, data.keys));
 });
 
+test("the page verifier refuses every edit that verifyBundle refuses", async () => {
+  const refused = (bundle, requireSemantics) => {
+    try {
+      return verifyBundle(bundle, {
+        trustedKeys: demoTrustedKeys(),
+        trustedConnectorKeys: demoConnectorTrustedKeys(),
+        requireSemantics,
+      }).valid !== true;
+    } catch {
+      return true;
+    }
+  };
+  // Every place in the bundle, except the key hint that neither one trusts.
+  const places = (value, path = []) => (value !== null && typeof value === "object"
+    ? [path, ...Object.keys(value).flatMap((key) => (path.length === 0 && key === "trust_hint" ? [] : places(value[key], [...path, key])))]
+    : [path]);
+  const edits = {
+    change: (parent, key) => { parent[key] = typeof parent[key] === "string" ? `${parent[key]}x` : typeof parent[key] === "number" ? parent[key] + 1 : !parent[key]; },
+    remove: (parent, key) => { if (Array.isArray(parent)) parent.splice(key, 1); else delete parent[key]; },
+  };
+  const audit = recorded[0].bundle;
+  const receipt = deepClone(audit);
+  receipt.profile = "receipt";
+  receipt.outcome_evidence = [];
+  delete receipt.action.proposal;
+  delete receipt.simulation_result;
+  for (const original of [audit, receipt]) {
+    const semantics = original === audit;
+    assert.equal(refused(original, semantics), false);
+    assert.equal((await verifier.verifyIntegrity(original, data.keys)).valid, true);
+    const missed = [];
+    const last = original.events.length - 1;
+    for (const path of places(original).slice(1)) {
+      // The events are alike, so edit the inside of the first two and the last.
+      if (path[0] === "events" && path.length > 2 && ![0, 1, last].includes(Number(path[1]))) continue;
+      for (const [name, edit] of Object.entries(edits)) {
+        const bundle = deepClone(original);
+        edit(path.slice(0, -1).reduce((value, key) => value[key], bundle), path.at(-1));
+        const { valid } = await verifier.verifyIntegrity(bundle, data.keys).catch(() => ({ valid: false }));
+        if (valid && refused(bundle, semantics)) missed.push(`${name} ${path.join(".")}`);
+      }
+    }
+    assert.deepEqual(missed, []);
+  }
+});
+
 test("the pages in docs load only local files, and their local links resolve", () => {
   for (const page of ["index.html", "architecture-atlas.html"]) {
     const html = read(page);

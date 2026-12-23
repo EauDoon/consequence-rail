@@ -5,6 +5,8 @@
 
 import { digest } from "./canonical.js";
 import { RailError } from "./errors.js";
+import { OPEN_PROPOSAL_VERSION } from "./rail-schema.js";
+import { RECEIPT_OUTCOME_BY_STATE } from "./rail-state.js";
 
 const REVOCABLE_STATES = new Set(["AUTHORIZED", "RECOURSE_RESERVED", "PERMITTED"]);
 
@@ -39,16 +41,20 @@ function withdrawUnexecuted(rail, actionId, error) {
  * @param {object} [options.executeOptions] Passed to rail.execute (tests).
  */
 export async function completeAction(rail, actionId, { reservation, executeOptions = {} } = {}) {
+  let reserved = false;
   try {
     const { proposal, action_digest: actionDigest } = rail.get(actionId);
     rail.reserveRecourse(actionId, typeof reservation === "function"
       ? reservation(structuredClone(proposal), actionDigest)
       : { action_digest: actionDigest, ...reservation });
-    if (rail.requireSimulation) await rail.simulate(actionId);
+    reserved = true;
+    if (rail.requireSimulation && proposal.schema_version === OPEN_PROPOSAL_VERSION) await rail.simulate(actionId);
     rail.issuePermit(actionId);
     await rail.execute(actionId, executeOptions);
   } catch (error) {
-    withdrawUnexecuted(rail, actionId, error);
+    // Without a reservation of its own, this call may have met another one
+    // that is already completing the action. Leave that one alone.
+    if (reserved || rail.inspect(actionId).state === "AUTHORIZED") withdrawUnexecuted(rail, actionId, error);
     throw error;
   }
   return finishAction(rail, actionId);
@@ -56,8 +62,9 @@ export async function completeAction(rail, actionId, { reservation, executeOptio
 
 /**
  * Take an executed action to its end. Call it again later for an action that
- * was left in UNKNOWN or REMEDY_UNKNOWN because the connector's status could
- * not be read: the target is asked again, and nothing is executed twice.
+ * was left open, because the connector's status could not be read or a call
+ * to it failed on the way: the target is asked again, and nothing is executed
+ * twice.
  *
  * @param {import("./rail-class.js").ConsequenceRail} rail
  * @param {string} actionId
@@ -69,6 +76,9 @@ export async function finishAction(rail, actionId) {
   if (rail.inspect(actionId).state === "EXECUTED") await rail.verifyOutcome(actionId);
   if (rail.inspect(actionId).state === "REMEDY_DUE") await rail.remediate(actionId);
   if (rail.inspect(actionId).state === "REMEDY_UNKNOWN") await readable(() => rail.reconcileRemedy(actionId));
+  // The result was known, but the connector failed while the case was closing.
+  const record = rail.get(actionId);
+  if (RECEIPT_OUTCOME_BY_STATE[record.state] && !record.receipt && !record.plan_held) rail.close(record);
   return outcomeView(rail, actionId);
 }
 

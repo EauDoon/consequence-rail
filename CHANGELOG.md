@@ -29,6 +29,8 @@ of the package version below.
 - The MCP gateway now implements revision 2026-07-28, which it already advertised: `server/discover`, per-request `_meta`, result types, cache hints, and header checks over HTTP. `initialize` negotiates only the handshake revisions, 2025-11-25 and 2025-06-18.
 - A gated MCP call that waited past its expiry is proposed again. Before, it returned the same expired action until the gateway restarted.
 - Repeating a finished MCP call returns its recorded result with `replayed: true`. Before, it returned `ACTION_EXISTS` or `IDEMPOTENCY_CONFLICT`.
+- An MCP call whose connector fails after execution is reported as open, and repeating it finishes the case with the reserved remedy.
+- The MCP gateway frees the rail's action capacity when a proposal expires without a decision.
 - An MCP call refused between authorization and execution releases its recourse at once.
 - The sidecar answers a duplicate proposal with 409. Before, it answered 400.
 - Source links in the architecture atlas work when the page is hosted.

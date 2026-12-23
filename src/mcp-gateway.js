@@ -37,6 +37,8 @@ const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 const TOOL_FIELDS = new Set(["name", "title", "description", "inputSchema", "annotations", "call", "gate"]);
 const GATE_FIELDS = new Set(["action_type", "buildProposal", "buildReservation"]);
 const MAX_PENDING = 1_000;
+// No later call can change an action in one of these states.
+const FINISHED_STATES = new Set(["CLOSED", "FAILED", "DENIED", "REVOKED", "EXPIRED"]);
 const MAX_REMEMBERED_RUNS = 1_000;
 const SERVER_INFO = Object.freeze({ name: "consequence-rail-mcp-gateway", version: VERSION });
 // The tool list is fixed for the life of a gateway, so a client may cache it.
@@ -318,7 +320,7 @@ export class McpGateway {
     if (pending && isExpired(pending.proposal.expires_at, rail.clock.now())) {
       // A decision for an expired action could never execute. Propose afresh
       // instead of asking an authorizer to sign a dead digest.
-      this.pending.delete(callKey);
+      this.dropPending(callKey, pending);
       pending = undefined;
     }
     if (!pending) {
@@ -401,33 +403,41 @@ export class McpGateway {
     return result;
   }
 
+  dropPending(callKey, pending) {
+    this.pending.delete(callKey);
+    this.rail.discardExpiredProposal(pending.action_id);
+  }
+
   dropExpiredPending() {
     const now = this.rail.clock.now();
-    for (const [key, { proposal }] of this.pending) {
-      if (isExpired(proposal.expires_at, now)) this.pending.delete(key);
+    for (const [key, pending] of this.pending) {
+      if (isExpired(pending.proposal.expires_at, now)) this.dropPending(key, pending);
     }
   }
 
   /**
    * The recorded result of a call that already ran. Nothing executes again.
-   * If the first run ended without knowing what happened, ask the connector
-   * once more before answering.
+   * If the first run left the action open, try once more to finish it before
+   * answering: ask the target what happened, or run the remedy that is due.
    */
   async replay(callKey, run) {
     let result = await run;
     const { action_id: id, action_digest: actionDigest, state } = result.structuredContent;
-    if (state === "UNKNOWN" || state === "REMEDY_UNKNOWN") {
+    if (!FINISHED_STATES.has(state)) {
       if (this.runs.get(callKey) === run) {
         this.runs.set(callKey, finishAction(this.rail, id).then(
           (view) => this.outcomeResult(view, { action_id: id, action_digest: actionDigest }),
-          () => result,
+          (error) => this.openResult(error, { action_id: id, action_digest: actionDigest }),
         ));
       }
-      result = await this.runs.get(callKey);
+      result = await (this.runs.get(callKey) ?? run);
     }
+    // While the action is open, a new key could repeat an effect that exists.
+    const again = FINISHED_STATES.has(result.structuredContent.state)
+      ? ` To run it again on purpose, send a new _meta["${MCP_META_IDEMPOTENCY_KEY}"].`
+      : "";
     return textResult(
-      `This call already ran, so nothing ran again. ${result.content[0].text} To run it again on purpose, send a new ` +
-        `_meta["${MCP_META_IDEMPOTENCY_KEY}"].`,
+      `This call already ran, so nothing ran again. ${result.content[0].text}${again}`,
       { ...result.structuredContent, replayed: true },
       result.isError,
     );
@@ -443,8 +453,28 @@ export class McpGateway {
       });
       return this.outcomeResult(view, reference);
     } catch (error) {
-      return railFailure(error, { ...reference, state: rail.inspect(id).state });
+      const { state, permit_uses: uses } = rail.inspect(id);
+      if (uses > 0 && !FINISHED_STATES.has(state)) return this.openResult(error, reference);
+      return railFailure(error, { ...reference, state });
     }
+  }
+
+  /** The connector was called, and then something failed before the action could close. */
+  openResult(error, reference) {
+    const { state, outcome, event_chain_head: head } = this.rail.inspect(reference.action_id);
+    return textResult(
+      `The action reached the connector and is still open in state ${state}. ` +
+        "Repeat this same call to finish it; it will not run twice.",
+      {
+        status: "open",
+        ...reference,
+        state,
+        outcome,
+        code: error instanceof RailError ? error.code : "GATEWAY_FAILED",
+        event_chain_head: head,
+      },
+      true,
+    );
   }
 
   outcomeResult(view, reference) {

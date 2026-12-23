@@ -174,6 +174,8 @@ test("an expired pending call is proposed afresh and frees its slot", async () =
   assert.ok(Date.parse(second.expires_at) > Date.parse(clock.now()));
   gateway.dropExpiredPending();
   assert.equal(gateway.pending.size, 1);
+  // The rail forgets both expired proposals too, so polling cannot fill it.
+  assert.equal(gateway.rail.actions.size, 1);
   const done = (await call(gateway, "post_ticket_comment", ARGS, {
     [MCP_META_AUTHORIZATION]: sign(clock, second.action_digest),
   })).result;
@@ -212,6 +214,35 @@ test("a call refused before execution releases its recourse and may be tried aga
   clock.advance(1_000);
   const retried = (await call(gateway, "post_ticket_comment", ARGS)).result;
   assert.equal(retried.structuredContent.outcome, "settled");
+  assert.equal(connector.executeCalls, 1);
+});
+
+test("a call that fails after execution stays open, and a repeat runs the reserved remedy", async () => {
+  const clock = new ManualClock();
+  const { gateway, connector } = createTicketMcpGateway({
+    clock,
+    authorizer: demoTicketAuthorizer({ clock }),
+    executeOptions: { fault: "duplicate" },
+  });
+  // Reads: once for the permit, once for the execution, then the remedy.
+  const { recourseStatus } = connector;
+  let offline = true;
+  connector.recourseStatus = function status(...args) {
+    if (offline && connector.executeCalls > 0) throw new Error("offline");
+    return recourseStatus.apply(this, args);
+  };
+  for (const replayed of [undefined, true]) {
+    const open = (await call(gateway, "post_ticket_comment", ARGS)).result;
+    assert.equal(open.isError, true);
+    assert.equal(open.structuredContent.status, "open");
+    assert.equal(open.structuredContent.state, "REMEDY_DUE");
+    assert.equal(open.structuredContent.replayed, replayed);
+    assert.match(open.content[0].text, /Repeat this same call/);
+    assert.doesNotMatch(open.content[0].text, /send a new/);
+  }
+  offline = false;
+  const done = (await call(gateway, "post_ticket_comment", ARGS)).result;
+  assert.equal(done.structuredContent.outcome, "compensated");
   assert.equal(connector.executeCalls, 1);
 });
 
