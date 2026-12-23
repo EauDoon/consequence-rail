@@ -29,7 +29,7 @@ const commands = {
   decide: [5, 5, ["expect-digest"]],
   close: [3, 3, ["expect-digest"]],
   reopen: [3, 3, ["expect-digest"]],
-  queue: [1, 1, ["expect-digest", "since-revision", "next-for"]],
+  queue: [1, 1, ["expect-digest", "since-revision", "next-for", "unassigned"]],
   status: [1, 1, ["expect-digest"]],
   history: [1, 1, ["expect-digest"]],
   export: [1, 1, ["expect-digest", "out"]],
@@ -194,7 +194,7 @@ export function runCase(command, args, options, loadTrust) {
   const journal = readCase(dir, expected), { state } = journal;
   switch (command) {
     case "status": return caseStatus(state);
-    case "queue": return reviewQueue(journal, options["since-revision"], options["next-for"]);
+    case "queue": return reviewQueue(journal, options["since-revision"], options["next-for"], options.unassigned);
     case "history": return { ...caseStatus(state), events: journal.events };
     case "export":
       if (!options.out) throw usage("Case export requires --out.");
