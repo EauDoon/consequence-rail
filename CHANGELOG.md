@@ -11,9 +11,19 @@ of the package version below.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-23
+
+This release lets you put your own tool behind the rail. It is the first
+GitHub Release since v0.4.0. Versions 2.0.0 and 2.1.0 were source versions
+only, and their changes are in `CHANGELOG.md`.
+
+Three behaviors changed: a duplicate proposal gets 409 from the sidecar, a
+`requireSimulation` value that is not boolean is refused, and `initialize` no
+longer selects MCP revision 2026-07-28, which has no handshake.
+
 ### Connect your own tool
 
-- `defineConnector` builds a connector from four functions: perform, find, observe and remedy. It handles commitments, reservations, idempotency keys, permits and evidence. The [connector guide](docs/connector-guide.md) and `examples/notes-connector.js` show a complete one.
+- `defineConnector` builds a connector from four functions: perform, find, observe and remedy. It handles commitments, reservations, idempotency keys, permits and evidence. The [connector guide](https://github.com/EauDoon/consequence-rail/blob/v2.2.0/docs/connector-guide.md) and `examples/notes-connector.js` show a complete one.
 - `runAction` takes a proposal to its outcome in one call. `finishAction` picks up an action whose target did not answer.
 - `crctl connector check <module>` runs a connector through eight checks with injected faults on a scratch target.
 - `src/index.js` is the public entry point. The package has `exports` and `bin` entries, so it can be installed from GitHub and run with `npx`. It is still not published to npm.
@@ -825,8 +835,9 @@ Public source release on 27 July 2026.
 
 Initial public source release on 23 July 2026.
 
-[Unreleased]: https://github.com/EauDoon/consequence-rail/commits/main/
-[2.1.0]: https://github.com/EauDoon/consequence-rail/compare/c37c03f254fb2ad91c40b103fe16a56e05370387...main
+[Unreleased]: https://github.com/EauDoon/consequence-rail/compare/v2.2.0...main
+[2.2.0]: https://github.com/EauDoon/consequence-rail/compare/73de21db9f2fea8694d4124f1c527ce458591c4a...v2.2.0
+[2.1.0]: https://github.com/EauDoon/consequence-rail/compare/c37c03f254fb2ad91c40b103fe16a56e05370387...73de21db9f2fea8694d4124f1c527ce458591c4a
 [2.0.0]: https://github.com/EauDoon/consequence-rail/compare/v0.4.0...c37c03f254fb2ad91c40b103fe16a56e05370387
 [0.4.0]: https://github.com/EauDoon/consequence-rail/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/EauDoon/consequence-rail/compare/v0.2.20...v0.3.0
