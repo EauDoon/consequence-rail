@@ -144,4 +144,4 @@ This tests the synthetic fixture, not production recovery. [Drill and verificati
 
 Only **enforced** mode holds the sole downstream credential. **Cooperative** mode can be bypassed; **observed** mode cannot issue a permit. A valid signature does not prove that an evidence source is truthful, that an insurer will pay or that a legal obligation was met. Public demo keys are not production credentials. See [assurance modes](docs/assurance-modes.md), the [threat model](docs/threat-model.md) and [non-goals](docs/non-goals.md).
 
-This checkout contains the experimental v2.1.0 source release. Run `node --test` for the deterministic suite. [Console](docs/index.html) · [Architecture atlas](docs/architecture-atlas.html) · [Release status](docs/release-status.md) · [Apache License 2.0](LICENSE)
+This checkout contains the experimental v2.2.0 source release. Run `node --test` for the deterministic suite. [Console](docs/index.html) · [Architecture atlas](docs/architecture-atlas.html) · [Release status](docs/release-status.md) · [Apache License 2.0](LICENSE)

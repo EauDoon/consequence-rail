@@ -16,8 +16,8 @@ npm install github:EauDoon/consequence-rail
 ```
 
 Then `import { defineConnector } from "consequence-rail"`. The package is not
-on the npm registry. Pin a commit, for example
-`github:EauDoon/consequence-rail#<commit>`, because the API is experimental.
+on the npm registry. Pin a release, for example
+`github:EauDoon/consequence-rail#v2.2.0`, because the API is experimental.
 
 ## The definition
 
