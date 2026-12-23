@@ -299,8 +299,14 @@ function nextSteps(state, issues, actor) {
   return steps;
 }
 
-export function reviewQueue(journal, since, actor) {
+export function reviewQueue(journal, since, actor, unassigned = false) {
   const queue = caseQueue(journal.state);
+  if (unassigned) {
+    const current = journal.state.phase === "open" && !journal.state.needs_scan;
+    queue.assignment_queue = current ? queue.issues
+      .filter(issue => issue.owner === null && issue.status === "open")
+      .map(issue => ({ ...issueSummary(issue), action: "assign" })) : [];
+  }
   if (since !== undefined) queue.queue_changes = changesSince(journal, since);
   if (actor !== undefined) {
     queue.next_for = actor;
