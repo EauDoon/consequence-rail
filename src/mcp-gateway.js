@@ -476,9 +476,12 @@ export class McpGateway {
   /** The connector was called, and then something failed before the action could close. */
   openResult(error, reference) {
     const { state, outcome, event_chain_head: head } = this.rail.inspect(reference.action_id);
+    // The rail records an unknown recourse status for good, so no receipt can follow.
+    const next = error?.code === "RECEIPT_UNSUPPORTED"
+      ? "The connector cannot say what became of the reserved remedy, so there is no receipt. A person must review it. Do not run it again."
+      : "Repeat this same call to finish it; it will not run twice.";
     return textResult(
-      `The action reached the connector and is still open in state ${state}. ` +
-        "Repeat this same call to finish it; it will not run twice.",
+      `The action reached the connector and is still open in state ${state}. ${next}`,
       {
         status: "open",
         ...reference,

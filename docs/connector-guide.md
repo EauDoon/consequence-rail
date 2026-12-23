@@ -84,7 +84,7 @@ const result = await runAction(rail, {
 | `CLOSED` | `settled` | The postcondition held. |
 | `CLOSED` | `compensated` | It failed, and the reserved remedy fixed it. |
 | `CLOSED` | `disputed` | The result or the remedy could not be confirmed. A person decides. |
-| `FAILED` | `null` | The connector confirmed that nothing took effect. |
+| `FAILED` | `null` | The connector confirmed that nothing took effect. The same key may be used again. |
 | `DENIED` | `null` | Your policy said no. Nothing was reserved. |
 | `UNKNOWN` or `REMEDY_UNKNOWN` | `null` | The target did not answer. Call `finishAction(rail, result.action_id)` later. |
 

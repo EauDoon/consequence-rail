@@ -101,6 +101,9 @@ class KitConnector {
     this.definition = definition;
     this.name = definition.name;
     this.actionClass = defineActionClass(definition.action);
+    // An escalate reservation never runs a remedy, and the kit always has one.
+    this.remedyKind = this.actionClass.recourse.kinds.find((kind) => kind !== "escalate");
+    if (!this.remedyKind) throw invalid("recourse.kinds must include reverse or compensate, because the definition has a remedy.");
     this.signer = signer;
     this.clock = clock;
     this.exclusiveCustody = exclusiveCustody;
@@ -183,10 +186,10 @@ class KitConnector {
 
   /** Build the recourse reservation request for one proposal. */
   reservation(proposal, actionDigest, { remedy_window_seconds: windowSeconds = 300 } = {}) {
-    const { scope_field: scopeField, covers_parameter: covers, kinds } = this.actionClass.recourse;
+    const { scope_field: scopeField, covers_parameter: covers } = this.actionClass.recourse;
     return {
       action_digest: actionDigest,
-      kind: kinds[0],
+      kind: this.remedyKind,
       connector: this.name,
       capability: this.definition.remedy_capability,
       capability_reference: `${this.name}:${this.definition.remedy_capability}`,
@@ -287,7 +290,9 @@ class KitConnector {
     this.assertFault(fault);
     const actionDigest = digest(proposal);
     const earlier = this.executions.get(key);
-    if (earlier) {
+    // A call that is confirmed to have had no effect frees its key, so the
+    // same request can be made again as a new action.
+    if (earlier && (earlier.action_digest === actionDigest || earlier.result.status !== "no_effect")) {
       if (earlier.action_digest !== actionDigest) {
         throw new RailError("IDEMPOTENCY_CONFLICT", "Idempotency key is already bound to a different action.");
       }
@@ -328,8 +333,8 @@ class KitConnector {
     try {
       this.performCalls += 1;
       const externalId = await this.definition.perform(context);
-      if (fault === "duplicate") await this.definition.perform(context);
       settle({ status: "executed", external_id: externalReference(externalId, key) });
+      if (fault === "duplicate") await this.performAgain(context);
     } catch (error) {
       if (error instanceof NoEffectError) settle({ status: "no_effect" });
       throw new UnknownExecutionError("The target did not confirm the effect.");
@@ -339,6 +344,15 @@ class KitConnector {
       throw new UnknownExecutionError("The response was lost after the effect.");
     }
     return entry.result;
+  }
+
+  /** The injected duplicate. A target that refuses it keeps the first effect. */
+  async performAgain(context) {
+    try {
+      await this.definition.perform(context);
+    } catch (error) {
+      if (!(error instanceof NoEffectError)) throw error;
+    }
   }
 
   async status(key) {
@@ -353,7 +367,8 @@ class KitConnector {
     if (found.effect === "present" && entry.performed) {
       return { status: "executed", external_id: externalReference(found.external_id, key), idempotency_key: key };
     }
-    return { status: found.effect === "absent" ? "no_effect" : "unknown", idempotency_key: key };
+    if (found.effect === "absent") entry.result = { status: "no_effect", idempotency_key: key };
+    return entry.result;
   }
 
   async lookUp(context) {

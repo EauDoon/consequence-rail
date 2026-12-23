@@ -10,6 +10,16 @@
 
   const encoder = new TextEncoder();
   const DIGEST = /^[A-Za-z0-9_-]{43}$/;
+  // No signature covers these three objects themselves, so an added field
+  // would go unnoticed.
+  const BUNDLE_FIELDS = [
+    "schema_version", "profile", "action", "recourse_reservation", "action_permit", "evidence_manifest",
+    "outcome_evidence", "simulation_result", "settlement_receipt", "events", "trust_hint",
+  ];
+  const ACTION_FIELDS = ["action_id", "action_digest", "action_type", "resource_id_digest", "proposal"];
+  const SIGNATURE_FIELDS = ["algorithm", "key_id", "value"];
+
+  const extraField = (value, allowed) => Object.keys(value).find((key) => !allowed.includes(key));
 
   // The canonical form that src/canonical.js signs: keys in code-unit order,
   // no spaces, leaves as JSON.stringify writes them.
@@ -57,6 +67,7 @@
   async function signatureProblem(artifact, role, keys) {
     const signature = artifact?.signature;
     if (!signature || signature.algorithm !== "Ed25519" || typeof signature.value !== "string") return "It is not signed.";
+    if (extraField(signature, SIGNATURE_FIELDS)) return "Its signature has an extra field.";
     const key = Object.hasOwn(keys, signature.key_id) ? keys[signature.key_id] : null;
     if (!key || key.role !== role) return `Signed by ${signature.key_id}, which this page does not trust as a ${role} key.`;
     let bytes;
@@ -65,6 +76,8 @@
     } catch {
       return "The signature is not valid base64url.";
     }
+    // Two spellings can decode to the same bytes. Only one is canonical.
+    if (base64Url(bytes) !== signature.value) return "The signature is not valid base64url.";
     const signed = encoder.encode(canonicalJson(without(artifact, "signature")));
     const valid = await crypto.subtle.verify({ name: "Ed25519" }, await importKey(key.spki), bytes, signed);
     return valid ? null : "The content does not match its signature.";
@@ -90,6 +103,8 @@
   async function bindingProblem(bundle) {
     const { action, recourse_reservation: reservation, action_permit: permit, settlement_receipt: receipt } = bundle;
     if (!action || !DIGEST.test(action.action_digest ?? "")) return "The bundle names no action.";
+    const extra = extraField(bundle, BUNDLE_FIELDS) ?? extraField(action, ACTION_FIELDS);
+    if (extra) return `The bundle has an extra field, ${extra}, that nothing signs.`;
     if (!DIGEST.test(action.resource_id_digest ?? "")) return "The bundle names no target.";
     if (!["audit", "receipt"].includes(bundle.profile) || !Array.isArray(bundle.outcome_evidence)) {
       return "The bundle does not say which parts it holds.";

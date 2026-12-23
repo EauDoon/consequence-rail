@@ -301,6 +301,55 @@ test("a remedy whose response was lost is confirmed by observe, never repeated",
   assert.equal(calls, 2);
 });
 
+test("a call confirmed to have had no effect frees its key", async () => {
+  let refusals = 1;
+  const target = shelf((items) => ({ perform: async ({ parameters, key }) => {
+    if (refusals-- > 0) throw new NoEffectError("too many requests");
+    items.push({ key, count: parameters.count });
+    return "item";
+  } }));
+  assert.equal((await target.act()).state, "FAILED");
+  target.clock.advance(1_000);
+  assert.equal((await target.act()).outcome, "settled");
+  target.clock.advance(1_000);
+  await assert.rejects(target.act(), { code: "IDEMPOTENCY_CONFLICT" });
+  assert.equal(target.items.length, 1);
+});
+
+test("the reservation skips escalate, and a class with nothing else is refused", async () => {
+  const { definition } = shelf();
+  const withKinds = (kinds) => ({ action: { ...definition.action, recourse: { ...definition.action.recourse, kinds } } });
+  const target = shelf(withKinds(["escalate", "reverse"]), { syntheticFaults: true });
+  assert.equal((await target.act("put-1", { executeOptions: { fault: "duplicate" } })).outcome, "compensated");
+  assert.throws(() => shelf(withKinds(["escalate"])), { code: "CONNECTOR_DEFINITION_INVALID" });
+});
+
+test("the check passes a target that refuses repeats and a predict that reads the target", async () => {
+  const report = await checkConnector(async ({ clock, syntheticFaults }) => {
+    const { definition, items } = shelf((list) => ({
+      perform: async ({ parameters, key }) => {
+        if (list.some((item) => item.key === key)) throw new NoEffectError("409");
+        list.push({ key, count: parameters.count });
+        return "item";
+      },
+      predict: async ({ parameters, key }) => ({
+        writes: list.filter((item) => item.key === key).length + 1,
+        count: parameters.count,
+      }),
+    }));
+    return {
+      connector: defineConnector(definition, { signer: createDemoConnectorSigner(), clock, syntheticFaults }),
+      resource_id: "top",
+      parameters: { count: 2 },
+      count: (key) => items.filter((item) => item.key === key).length,
+    };
+  });
+  assert.deepEqual(
+    report.checks.filter((item) => item.status !== "passed").map((item) => [item.id, item.status]),
+    [["survives-lost-remedy", "skipped"]],
+  );
+});
+
 test("a parameter above the remedy limit is refused before the call", async () => {
   const capped = shelf({ remedy_limit: 1 });
   await assert.rejects(capped.act(), { code: "RECOURSE_INVALID" });
