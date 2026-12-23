@@ -953,6 +953,8 @@ export class ConsequenceRail {
           record.reservation,
           record.remedy_idempotency_key,
           fault,
+          // A repair restores the approved effect. An unwind removes it.
+          { purpose: record.unwinding ? "unwind" : "repair" },
         ]),
         record.remedy_idempotency_key,
         REMEDY_RESULTS,

@@ -51,11 +51,39 @@ export async function completeAction(rail, actionId, { reservation, executeOptio
     withdrawUnexecuted(rail, actionId, error);
     throw error;
   }
-  let view = rail.inspect(actionId);
-  if (view.state === "UNKNOWN") view = await rail.reconcile(actionId);
-  if (view.state === "EXECUTED") view = await rail.verifyOutcome(actionId);
-  if (view.state === "REMEDY_DUE") view = await rail.remediate(actionId);
-  if (view.state === "REMEDY_UNKNOWN") view = await rail.reconcileRemedy(actionId);
+  return finishAction(rail, actionId);
+}
+
+/**
+ * Take an executed action to its end. Call it again later for an action that
+ * was left in UNKNOWN or REMEDY_UNKNOWN because the connector's status could
+ * not be read: the target is asked again, and nothing is executed twice.
+ *
+ * @param {import("./rail-class.js").ConsequenceRail} rail
+ * @param {string} actionId
+ */
+export async function finishAction(rail, actionId) {
+  if (rail.inspect(actionId).state === "UNKNOWN" && !(await readable(() => rail.reconcile(actionId)))) {
+    return outcomeView(rail, actionId);
+  }
+  if (rail.inspect(actionId).state === "EXECUTED") await rail.verifyOutcome(actionId);
+  if (rail.inspect(actionId).state === "REMEDY_DUE") await rail.remediate(actionId);
+  if (rail.inspect(actionId).state === "REMEDY_UNKNOWN") await readable(() => rail.reconcileRemedy(actionId));
+  return outcomeView(rail, actionId);
+}
+
+/** A status that cannot be read leaves the action open. That is not a failure. */
+async function readable(reconcile) {
+  try {
+    await reconcile();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function outcomeView(rail, actionId) {
+  const view = rail.inspect(actionId);
   return {
     ...view,
     receipt_digest: view.outcome

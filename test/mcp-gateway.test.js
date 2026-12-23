@@ -236,6 +236,25 @@ test("a call confirmed to have had no effect runs again only under a new key", a
   assert.equal(connector.listComments("tkt_7").length, 1);
 });
 
+test("repeating a call that ended unknown asks the connector again and does not run twice", async () => {
+  const clock = new ManualClock();
+  const { gateway, connector } = createTicketMcpGateway({
+    clock,
+    authorizer: demoTicketAuthorizer({ clock }),
+    executeOptions: { fault: "lost-response-after-commit" },
+  });
+  const status = connector.status.bind(connector);
+  connector.status = async () => { throw new Error("offline"); };
+  const first = (await call(gateway, "post_ticket_comment", ARGS)).result;
+  assert.equal(first.structuredContent.state, "UNKNOWN");
+  assert.match(first.content[0].text, /check again/);
+  assert.equal((await call(gateway, "post_ticket_comment", ARGS)).result.structuredContent.state, "UNKNOWN");
+  connector.status = status;
+  const repeats = await Promise.all([1, 2].map(() => call(gateway, "post_ticket_comment", ARGS)));
+  for (const { result } of repeats) assert.equal(result.structuredContent.outcome, "settled");
+  assert.equal(connector.executeCalls, 1);
+});
+
 const MODERN_META = Object.freeze({
   [MCP_META_PROTOCOL_VERSION]: "2026-07-28",
   [MCP_META_CLIENT_CAPABILITIES]: {},

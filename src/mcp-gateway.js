@@ -19,7 +19,7 @@ import { digest } from "./canonical.js";
 import { isSignedAuthorizationDecision } from "./authorization.js";
 import { isExpired } from "./clock.js";
 import { RailError } from "./errors.js";
-import { completeAction } from "./run-action.js";
+import { completeAction, finishAction } from "./run-action.js";
 import { VERSION } from "./version.js";
 
 /** Stateless revisions: the version travels in every request's _meta. */
@@ -313,7 +313,7 @@ export class McpGateway {
     // agent can come back with a signed decision for the digest it was shown.
     const callKey = digest({ tool: tool.name, arguments: args, idempotency_key: supplied ?? null });
     const finished = this.runs.get(callKey);
-    if (finished) return this.replay(finished);
+    if (finished) return this.replay(callKey, finished);
     let pending = this.pending.get(callKey);
     if (pending && isExpired(pending.proposal.expires_at, rail.clock.now())) {
       // A decision for an expired action could never execute. Propose afresh
@@ -370,7 +370,7 @@ export class McpGateway {
     }
     // The authorizer hook is awaited. The same call may have started meanwhile.
     const started = this.runs.get(callKey);
-    if (started) return this.replay(started);
+    if (started) return this.replay(callKey, started);
     if (decision === null || decision === undefined) {
       return textResult(
         `Authorization required for ${tool.gate.action_type}. Have a trusted authorizer sign action_digest ` +
@@ -408,9 +408,23 @@ export class McpGateway {
     }
   }
 
-  /** The recorded result of a call that already ran. Nothing executes again. */
-  async replay(run) {
-    const result = await run;
+  /**
+   * The recorded result of a call that already ran. Nothing executes again.
+   * If the first run ended without knowing what happened, ask the connector
+   * once more before answering.
+   */
+  async replay(callKey, run) {
+    let result = await run;
+    const { action_id: id, action_digest: actionDigest, state } = result.structuredContent;
+    if (state === "UNKNOWN" || state === "REMEDY_UNKNOWN") {
+      if (this.runs.get(callKey) === run) {
+        this.runs.set(callKey, finishAction(this.rail, id).then(
+          (view) => this.outcomeResult(view, { action_id: id, action_digest: actionDigest }),
+          () => result,
+        ));
+      }
+      result = await this.runs.get(callKey);
+    }
     return textResult(
       `This call already ran, so nothing ran again. ${result.content[0].text} To run it again on purpose, send a new ` +
         `_meta["${MCP_META_IDEMPOTENCY_KEY}"].`,
@@ -427,26 +441,32 @@ export class McpGateway {
         reservation: tool.gate.buildReservation,
         executeOptions: this.executeOptions,
       });
-      const structured = {
-        status: view.outcome ? "closed" : "open",
-        ...reference,
-        state: view.state,
-        outcome: view.outcome,
-        receipt_digest: view.receipt_digest,
-        ...(view.simulation_digest ? { simulation_digest: view.simulation_digest } : {}),
-        event_chain_head: view.event_chain_head,
-      };
-      const text = view.outcome === "settled"
-        ? `Done: the postcondition held. Outcome settled, receipt ${view.receipt_digest}.`
-        : view.outcome
-          ? `The action closed as ${view.outcome}. Receipt ${view.receipt_digest}.`
-          : view.state === "FAILED"
-            ? "The connector confirmed that nothing took effect."
-            : `The action ended in state ${view.state} with no settlement.`;
-      return textResult(text, structured, view.outcome !== "settled");
+      return this.outcomeResult(view, reference);
     } catch (error) {
       return railFailure(error, { ...reference, state: rail.inspect(id).state });
     }
+  }
+
+  outcomeResult(view, reference) {
+    const structured = {
+      status: view.outcome ? "closed" : "open",
+      ...reference,
+      state: view.state,
+      outcome: view.outcome,
+      receipt_digest: view.receipt_digest,
+      ...(view.simulation_digest ? { simulation_digest: view.simulation_digest } : {}),
+      event_chain_head: view.event_chain_head,
+    };
+    const text = view.outcome === "settled"
+      ? `Done: the postcondition held. Outcome settled, receipt ${view.receipt_digest}.`
+      : view.outcome
+        ? `The action closed as ${view.outcome}. Receipt ${view.receipt_digest}.`
+        : view.state === "FAILED"
+          ? "The connector confirmed that nothing took effect."
+          : view.state === "UNKNOWN" || view.state === "REMEDY_UNKNOWN"
+            ? "The connector did not confirm what happened. Repeat this same call to check again; it will not run twice."
+            : `The action ended in state ${view.state} with no settlement.`;
+    return textResult(text, structured, view.outcome !== "settled");
   }
 
   result(id, result) {
