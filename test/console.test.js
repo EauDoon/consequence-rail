@@ -86,6 +86,7 @@ test("the page verifier catches a change to every signed part", async () => {
     await failing((bundle) => { bundle.recourse_reservation.connector_commitment.max_quantity = 9; }),
     ["artifacts", "bindings"],
   );
+  assert.deepEqual(await failing((bundle) => { bundle.approved_by = "CFO"; }), ["bindings"]);
   assert.deepEqual(await failing((bundle) => { delete bundle.action_permit; }), ["artifacts", "bindings"]);
   // A valid signature from a key in the wrong role is not enough.
   const swapped = Object.fromEntries(Object.entries(data.keys).map(([kid, key]) => [kid, { ...key, role: "rail" }]));
@@ -112,6 +113,17 @@ test("the page verifier refuses every edit that verifyBundle refuses", async () 
   const edits = {
     change: (parent, key) => { parent[key] = typeof parent[key] === "string" ? `${parent[key]}x` : typeof parent[key] === "number" ? parent[key] + 1 : !parent[key]; },
     remove: (parent, key) => { if (Array.isArray(parent)) parent.splice(key, 1); else delete parent[key]; },
+    add: (parent, key) => {
+      if (parent[key] === null || typeof parent[key] !== "object" || Array.isArray(parent[key])) return false;
+      parent[key].note = "added";
+      return true;
+    },
+    // The last character of an Ed25519 signature has four unused bits.
+    respell: (parent, key) => {
+      if (key !== "value" || !parent.algorithm) return false;
+      parent[key] = parent[key].slice(0, -1) + String.fromCharCode(parent[key].charCodeAt(85) + 1);
+      return true;
+    },
   };
   const audit = recorded[0].bundle;
   const receipt = deepClone(audit);
@@ -130,7 +142,7 @@ test("the page verifier refuses every edit that verifyBundle refuses", async () 
       if (path[0] === "events" && path.length > 2 && ![0, 1, last].includes(Number(path[1]))) continue;
       for (const [name, edit] of Object.entries(edits)) {
         const bundle = deepClone(original);
-        edit(path.slice(0, -1).reduce((value, key) => value[key], bundle), path.at(-1));
+        if (edit(path.slice(0, -1).reduce((value, key) => value[key], bundle), path.at(-1)) === false) continue;
         const { valid } = await verifier.verifyIntegrity(bundle, data.keys).catch(() => ({ valid: false }));
         if (valid && refused(bundle, semantics)) missed.push(`${name} ${path.join(".")}`);
       }

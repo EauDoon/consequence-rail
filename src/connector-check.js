@@ -23,14 +23,14 @@ function expect(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function railFor(connector, clock) {
+function railFor(connector, clock, { requireSimulation = typeof connector.simulate === "function" } = {}) {
   return new ConsequenceRail({
     signer: createDemoSigner(),
     clock,
     connector,
     connectorTrustedKeys: connector.trustedKeys(),
     actionClasses: [connector.actionClass],
-    requireSimulation: typeof connector.simulate === "function",
+    requireSimulation,
   });
 }
 
@@ -129,7 +129,9 @@ const CHECKS = [
     // New maps, same target: what a restarted process sees.
     const { connector } = target;
     connector.executions.clear();
-    const restarted = railFor(connector, clock);
+    // Without a dry run, so that the connector itself has to refuse. A predict
+    // that reads the target would already see the earlier effect.
+    const restarted = railFor(connector, clock, { requireSimulation: false });
     const request = connector.action(requestFor(target, "check-1", { ttl_seconds: 121 }));
     const calls = connector.performCalls;
     let code = null;

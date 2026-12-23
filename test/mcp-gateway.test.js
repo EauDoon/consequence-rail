@@ -276,6 +276,21 @@ test("a call that fails after execution stays open, and a repeat runs the reserv
   assert.equal(connector.executeCalls, 1);
 });
 
+test("a remedy whose fate the connector cannot name goes to a person, not to a repeat", async () => {
+  const clock = new ManualClock();
+  const { gateway, connector } = createTicketMcpGateway({ clock, authorizer: demoTicketAuthorizer({ clock }) });
+  const { recourseStatus } = connector;
+  connector.recourseStatus = function status(token) {
+    const real = recourseStatus.call(this, token);
+    return connector.executeCalls > 0 ? { ...real, status: "unknown" } : real;
+  };
+  const { result } = await call(gateway, "post_ticket_comment", ARGS);
+  assert.equal(result.structuredContent.status, "open");
+  assert.equal(result.structuredContent.code, "RECEIPT_UNSUPPORTED");
+  assert.match(result.content[0].text, /A person must review it/);
+  assert.doesNotMatch(result.content[0].text, /Repeat/);
+});
+
 test("a call confirmed to have had no effect runs again only under a new key", async () => {
   const clock = new ManualClock();
   const { gateway, connector } = createTicketMcpGateway({
