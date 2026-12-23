@@ -114,6 +114,17 @@ test("an unwind never claims a plan is undone while a closed step left its effec
         await rail.verifyOutcome(actionId, { fault: "stale-evidence" });
       },
     },
+    {
+      // The case could not close, so this step has an effect and no receipt.
+      outcome: null,
+      finish: async (rail, actionId) => {
+        await rail.execute(actionId);
+        const { recourseStatus } = rail.connector;
+        rail.connector.recourseStatus = (token) => ({ reservation_token: token, status: "unknown" });
+        await assert.rejects(rail.verifyOutcome(actionId, { fault: "stale-evidence" }), { code: "RECEIPT_UNSUPPORTED" });
+        rail.connector.recourseStatus = recourseStatus;
+      },
+    },
   ]) {
     const runtime = planRuntime();
     const { rail } = runtime;

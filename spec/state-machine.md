@@ -136,7 +136,8 @@ stops the unwind; earlier steps stay held until the plan is committed.
 
 The plan ends as `unwound` only when no step left an effect behind. A step that
 closed before the unwind may have done so: a `compensated` step was repaired to
-its approved effect, and a `disputed` step is unresolved. The plan then ends as
+its approved effect, and a `disputed` step is unresolved. A step that executed
+but could not be closed counts too. The plan then ends as
 `unwind_incomplete`, records `PLAN_UNWIND_INCOMPLETE` and lists those steps in
 `residual_steps` for a person to handle.
 

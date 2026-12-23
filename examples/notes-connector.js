@@ -21,14 +21,23 @@ import {
   SystemClock,
 } from "../src/index.js";
 
-async function readNotes(file) {
+async function readText(file) {
   try {
-    const text = await readFile(file, "utf8");
-    return text.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    return await readFile(file, "utf8");
   } catch (error) {
-    if (error.code === "ENOENT") return [];
+    if (error.code === "ENOENT") return "";
     throw error;
   }
+}
+
+async function readNotes(file) {
+  return (await readText(file)).split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line));
+}
+
+async function addNote(file, note) {
+  // The last line of an existing file may have no line break yet.
+  const separator = /[^\n]$/.test(await readText(file)) ? "\n" : "";
+  await appendFile(file, `${separator}${JSON.stringify(note)}\n`);
 }
 
 async function removeNotes(file, shouldRemove) {
@@ -56,7 +65,7 @@ export function createNotesConnector({ file, ...options }) {
 
     // The effect. The key travels with it, so find can recognise it later.
     async perform({ parameters, key }) {
-      await appendFile(file, `${JSON.stringify({ key, text: parameters.text })}\n`);
+      await addNote(file, { key, text: parameters.text });
       return key;
     },
     // Is the effect there? Asked after a lost response instead of a retry.

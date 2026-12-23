@@ -80,11 +80,17 @@ import {
   RECEIPT_VERSION_BY_PROPOSAL,
 } from "./rail-state.js";
 
+// A connector may load its own installed copy of this package, so its
+// RailError can be a different class with the same name.
+function isRailError(error) {
+  return error instanceof RailError || (error instanceof Error && error.name === "RailError");
+}
+
 function isIdempotencyConflict(error) {
   // A revoked proxy throws from instanceof. That is an untyped connector
   // failure, not a conflict, and must stay on the ambiguous-result path.
   try {
-    return error instanceof RailError && error.code === "IDEMPOTENCY_CONFLICT";
+    return isRailError(error) && error.code === "IDEMPOTENCY_CONFLICT";
   } catch {
     return false;
   }
@@ -94,7 +100,7 @@ function isDefiniteExecutionRefusal(error) {
   // These codes are raised before the connector records an effect. A lost
   // response stays UnknownExecutionError and remains ambiguous.
   try {
-    return error instanceof RailError &&
+    return isRailError(error) &&
       (error.code === "IDEMPOTENCY_CONFLICT" || error.code === "INVENTORY_INSUFFICIENT");
   } catch {
     return false;
@@ -294,6 +300,20 @@ export class ConsequenceRail {
       });
     }
     return this.inspect(actionId);
+  }
+
+  /**
+   * Forget a proposal that expired before anyone decided on it, so it stops
+   * counting against the action capacity. Its events stay in the log. Returns
+   * false, and changes nothing, for any other action and for a plan step.
+   */
+  discardExpiredProposal(actionId) {
+    const record = this.get(actionId);
+    if (record.state !== "PROPOSED" || record.proposal.plan) return false;
+    if (!isExpired(record.proposal.expires_at, this.clock.now())) return false;
+    this.eventStore.append(actionId, "PROPOSAL_DISCARDED", "rail", { expires_at: record.proposal.expires_at });
+    this.actions.delete(actionId);
+    return true;
   }
 
   authorize(actionId, decision) {
@@ -1305,13 +1325,15 @@ export class ConsequenceRail {
     return this.inspectPlan(planId);
   }
 
-  /** Steps that closed with a possible effect that the unwind did not undo. */
+  /** Steps that reached the connector and may have left an effect that the unwind did not undo. */
   residualPlanSteps(plan) {
     return plan.steps.flatMap((actionId, index) => {
       const record = this.actions.get(actionId);
-      const outcome = record.receipt?.outcome;
-      const undone = record.unwinding === true && outcome === "compensated";
-      return outcome && !undone ? [index + 1] : [];
+      // FAILED means the connector confirmed that nothing took effect. A step
+      // that could not be closed has no receipt, but it may have an effect.
+      const mayHaveEffect = record.permit_uses > 0 && record.state !== "FAILED";
+      const undone = record.unwinding === true && record.receipt?.outcome === "compensated";
+      return mayHaveEffect && !undone ? [index + 1] : [];
     });
   }
 

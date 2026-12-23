@@ -75,6 +75,9 @@ function checkDefinition(definition) {
       throw invalid(`${name} must be a function when present.`);
     }
   }
+  if (Object.hasOwn(definition.action?.parameters ?? {}, "resource_id")) {
+    throw invalid("An action parameter cannot be named resource_id. That name carries the target of every call.");
+  }
   const covers = definition.action?.recourse?.covers_parameter;
   if (definition.remedy_limit === undefined ? covers === null || covers === undefined : !Number.isSafeInteger(definition.remedy_limit) || definition.remedy_limit < 1) {
     throw invalid("remedy_limit must be a positive integer. It may be left out only when the action class covers a parameter.");
@@ -288,7 +291,12 @@ class KitConnector {
     }
     // Claim the key before the first await, so a second call cannot pass.
     const context = contextFor(proposal, key);
-    const entry = { action_digest: actionDigest, context, result: { status: "unknown", idempotency_key: key } };
+    const entry = {
+      action_digest: actionDigest,
+      context,
+      performed: false,
+      result: { status: "unknown", idempotency_key: key },
+    };
     this.executions.set(key, entry);
     const settle = (result) => {
       entry.result = { ...result, idempotency_key: key };
@@ -308,10 +316,11 @@ class KitConnector {
       throw new RailError("IDEMPOTENCY_CONFLICT", "The target already holds an effect under this idempotency key.");
     }
     if (before.effect === "unknown" || fault === "lost-response-before-commit") {
-      settle({ status: "no_effect" });
+      // Not performed. The result stays unknown until status can look again.
       throw new UnknownExecutionError("The connector did not start, because it could not rule out an earlier effect.");
     }
 
+    entry.performed = true;
     try {
       this.performCalls += 1;
       const externalId = await this.definition.perform(context);
@@ -335,7 +344,9 @@ class KitConnector {
     // An unresolved call is settled by looking at the target, never by
     // calling perform again.
     const found = await this.lookUp(entry.context);
-    if (found.effect === "present") {
+    // An effect that this call did not perform came from an earlier run. It is
+    // neither this action's effect nor proof of none, so a person decides.
+    if (found.effect === "present" && entry.performed) {
       return { status: "executed", external_id: externalReference(found.external_id, key), idempotency_key: key };
     }
     return { status: found.effect === "absent" ? "no_effect" : "unknown", idempotency_key: key };

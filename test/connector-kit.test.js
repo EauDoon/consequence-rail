@@ -2,13 +2,15 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import createNotesHarness, { createNotesConnector } from "../examples/notes-connector.js";
 import {
   checkConnector,
+  completeAction,
   ConsequenceRail,
   createDemoAuthorizerSigner,
   createDemoConnectorSigner,
@@ -24,12 +26,15 @@ import {
   runAction,
 } from "../src/index.js";
 import { addMilliseconds } from "../src/clock.js";
+import { buildRefundProposal, buildRefundReservation } from "../src/demo.js";
+import { MockRefundConnector } from "../src/mock-refund-connector.js";
 import { repoPath } from "../src/rail-test-helpers.js";
+import { demoConnectorTrustedKeys } from "../src/signing.js";
 
 const ALLOW = Object.freeze({ allow: true, policy_id: "test/v1", policy_digest: digest({ test: true }) });
 const SUBJECT = Object.freeze({ type: "agent", id: "test-agent" });
 
-/** A target held in memory: a map from key to a list of written values. */
+/** A target held in memory: a list of written values, each with its key. */
 function shelf(overrides = {}, options = {}) {
   const items = [];
   const clock = new ManualClock();
@@ -54,7 +59,7 @@ function shelf(overrides = {}, options = {}) {
       for (const item of drop) items.splice(items.indexOf(item), 1);
       return "taken-back";
     },
-    ...overrides,
+    ...(typeof overrides === "function" ? overrides(items) : overrides),
   };
   const connector = defineConnector(definition, { signer: createDemoConnectorSigner(), clock, ...options });
   const rail = new ConsequenceRail({
@@ -97,6 +102,96 @@ test("the check finds a connector that is broken in one specific way", async () 
   assert.ok((await failed({ observe: async () => ({ writes: 1 }) })).includes("settles"));
 });
 
+test("a duplicate that settles needs a count that does not come from the connector", async () => {
+  const report = async (overrides, count) => {
+    const { checks } = await checkConnector(async ({ clock, syntheticFaults }) => {
+      const { definition, items } = shelf(typeof overrides === "function" ? overrides : () => overrides);
+      return {
+        connector: defineConnector(definition, { signer: createDemoConnectorSigner(), clock, syntheticFaults }),
+        resource_id: "top",
+        parameters: { count: 2 },
+        ...(count ? { count: (key) => items.filter((item) => item.key === key).length } : {}),
+      };
+    });
+    return checks.find((item) => item.id === "repairs-duplicate");
+  };
+  const blind = { postcondition: ({ count }) => ({ count }) };
+  assert.match((await report(blind, false)).detail, /return count\(key\)/);
+  assert.match((await report(blind, true)).detail, /holds 2 effects/);
+  const idempotent = (items) => ({
+    perform: async ({ parameters, key }) => {
+      if (!items.some((item) => item.key === key)) items.push({ key, count: parameters.count });
+      return "item";
+    },
+  });
+  assert.equal((await report(idempotent, true)).status, "passed");
+});
+
+test("two completions of one action do not cancel each other", async () => {
+  const { rail, connector, items } = shelf({ predict: async ({ parameters }) => ({ writes: 1, count: parameters.count }) });
+  rail.requireSimulation = true;
+  const { proposal, reservation } = connector.action({
+    resource_id: "top", parameters: { count: 2 }, subject: SUBJECT, idempotency_key: "k",
+  });
+  const { action_id: id } = rail.propose(proposal);
+  rail.authorize(id, ALLOW);
+  const [first, second] = await Promise.allSettled([
+    completeAction(rail, id, { reservation }),
+    completeAction(rail, id, { reservation }),
+  ]);
+  assert.equal(first.value.outcome, "settled");
+  assert.equal(second.reason.code, "ILLEGAL_TRANSITION");
+  assert.equal(items.length, 1);
+});
+
+test("runAction completes a v0.1 action on a rail that requires dry runs", async () => {
+  const clock = new ManualClock();
+  const connector = new MockRefundConnector(clock);
+  const rail = new ConsequenceRail({
+    signer: createDemoSigner(),
+    clock,
+    connector,
+    connectorTrustedKeys: demoConnectorTrustedKeys(),
+    requireSimulation: true,
+  });
+  const view = await runAction(rail, {
+    proposal: buildRefundProposal(clock),
+    authorize: ALLOW,
+    reservation: (proposal, actionDigest) => buildRefundReservation(actionDigest, proposal, clock),
+  });
+  assert.equal(view.outcome, "settled");
+});
+
+test("a case that failed to close can be finished later", async () => {
+  const target = shelf();
+  const release = target.connector.releaseRecourse;
+  target.connector.releaseRecourse = () => { throw new Error("offline"); };
+  await assert.rejects(target.act(), { message: "offline" });
+  target.connector.releaseRecourse = release;
+  const [id] = target.rail.actions.keys();
+  assert.equal(target.rail.inspect(id).state, "SATISFIED");
+  assert.equal((await finishAction(target.rail, id)).outcome, "settled");
+});
+
+test("a connector built on another copy of the package is refused the same way", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "rail-copy-"));
+  context.after(() => rmSync(directory, { recursive: true }));
+  for (const part of ["src", "examples", "package.json"]) cpSync(repoPath(part), join(directory, part), { recursive: true });
+  const other = await import(pathToFileURL(join(directory, "examples", "notes-connector.js")).href);
+  const report = await checkConnector(other.default);
+  assert.deepEqual(report.checks.filter((item) => item.status !== "passed"), []);
+});
+
+test("the example adds to a file whose last line has no line break", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "rail-kit-"));
+  context.after(() => rmSync(directory, { recursive: true }));
+  const file = join(directory, "notes.jsonl");
+  writeFileSync(file, '{"key":"old","text":"x"}');
+  const result = spawnSync(process.execPath, [repoPath("examples", "notes-connector.js"), file, "new"], { encoding: "utf8" });
+  assert.equal(JSON.parse(result.stdout).outcome, "settled");
+  assert.deepEqual(readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line).text), ["x", "new"]);
+});
+
 test("an unconfirmed call is resolved by find and never performed twice", async () => {
   // The write lands and then the connection drops.
   const dropped = shelf({ perform: async ({ key, parameters }) => {
@@ -131,8 +226,18 @@ test("an unconfirmed call is resolved by find and never performed twice", async 
 });
 
 test("an earlier effect that cannot be ruled out stops the call before it starts", async () => {
-  const blind = shelf({ find: async () => { throw new Error("offline"); } });
-  assert.equal((await blind.act()).state, "FAILED");
+  // The key already has an effect from an earlier run, and find is offline.
+  let online = false;
+  const blind = shelf({ find: async ({ key }) => {
+    if (!online) throw new Error("offline");
+    return { effect: blind.items.some((item) => item.key === key) ? "present" : "absent" };
+  } });
+  blind.items.push({ key: "put-1", count: 2 });
+  const [open, clean] = [await blind.act("put-1"), await blind.act("put-2")];
+  assert.deepEqual([open.state, clean.state], ["UNKNOWN", "UNKNOWN"]);
+  online = true;
+  assert.equal((await finishAction(blind.rail, open.action_id)).outcome, "disputed");
+  assert.equal((await finishAction(blind.rail, clean.action_id)).state, "FAILED");
   assert.equal(blind.connector.performCalls, 0);
 
   const used = shelf();
@@ -180,6 +285,7 @@ test("defineConnector refuses an incomplete or misspelled definition", () => {
     { ...definition, name: "Bad Name" },
     { ...definition, resource_type: "" },
     { ...definition, remedy_limit: 0 },
+    { ...definition, action: { ...definition.action, parameters: { ...definition.action.parameters, resource_id: { type: "string" } } } },
     { ...definition, action: { ...definition.action, recourse: { ...definition.action.recourse, covers_parameter: null } } },
     without("find"),
     without("observe"),

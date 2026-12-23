@@ -83,11 +83,18 @@ const CHECKS = [
   }],
   ["repairs-duplicate", "A duplicated effect is repaired within the reserved remedy", async (target, rail) => {
     const view = await run(target, rail, "check-1", "duplicate");
-    // A target that rejects the second write by itself settles directly.
-    expect(
-      ["settled", "compensated"].includes(view.outcome),
-      `Expected compensated, or settled on a target that removes duplicates itself. Got ${view.outcome ?? view.state}.`,
-    );
+    if (view.outcome === "settled") {
+      // Either the target ignored the second write, or observe missed it.
+      // Only a count that does not come from the connector can tell.
+      expect(
+        typeof target.count === "function",
+        "Two calls settled without a remedy. If observe should have seen a duplicate, fix it. If the target ignores a repeated key, return count(key) from the harness to show that.",
+      );
+      const count = await target.count("check-1");
+      expect(count === 1, `Two calls settled, but the target holds ${count} effects.`);
+    } else {
+      expect(view.outcome === "compensated", `Expected compensated, got ${view.outcome ?? view.state}.`);
+    }
     expect(await found(target, "check-1") === "present", "The repair removed the approved effect as well.");
     expectBundle(rail, target.connector, view.action_id);
   }],
@@ -136,9 +143,10 @@ const CHECKS = [
 
 /**
  * @param {Function} createHarness Async ({ clock, syntheticFaults }) =>
- *   { connector, resource_id, parameters, cleanup? }. It is called once for
- *   each check and must return a fresh scratch target. Pass syntheticFaults
- *   on to defineConnector.
+ *   { connector, resource_id, parameters, count?, cleanup? }. It is called
+ *   once for each check and must return a fresh scratch target. Pass
+ *   syntheticFaults on to defineConnector. count(key) reads the number of
+ *   effects under a key; it is needed when the target ignores repeated keys.
  * @returns {Promise<{ passed: boolean, checks: object[] }>}
  */
 export async function checkConnector(createHarness, { clock = new SystemClock() } = {}) {

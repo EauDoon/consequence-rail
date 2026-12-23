@@ -90,23 +90,45 @@
   async function bindingProblem(bundle) {
     const { action, recourse_reservation: reservation, action_permit: permit, settlement_receipt: receipt } = bundle;
     if (!action || !DIGEST.test(action.action_digest ?? "")) return "The bundle names no action.";
-    if (action.proposal && await digest(action.proposal) !== action.action_digest) {
-      return "The proposal is different from the one that was authorized.";
+    if (!DIGEST.test(action.resource_id_digest ?? "")) return "The bundle names no target.";
+    if (!["audit", "receipt"].includes(bundle.profile) || !Array.isArray(bundle.outcome_evidence)) {
+      return "The bundle does not say which parts it holds.";
+    }
+    if (bundle.schema_version !== receipt.schema_version.replace("settlement-receipt", "settlement-bundle")) {
+      return "The bundle and the receipt use different formats.";
+    }
+    const proposed = bundle.events[0].payload;
+    if (proposed.action_digest !== action.action_digest || proposed.action_type !== action.action_type) {
+      return "The first event proposed a different action.";
+    }
+    if (action.action_id !== `act_${action.action_digest.slice(0, 20)}`) return "The action has the wrong id.";
+    if (action.proposal) {
+      if (await digest(action.proposal) !== action.action_digest) {
+        return "The proposal is different from the one that was authorized.";
+      }
+      if (await digest(action.proposal.target.resource_id) !== action.resource_id_digest) {
+        return "The action names a different target than its proposal.";
+      }
+    }
+    for (const [name, artifact] of [["permit", permit], ["receipt", receipt], ["event log", bundle.events[0]]]) {
+      if (artifact.action_id !== action.action_id) return `The ${name} belongs to a different action.`;
     }
     for (const [name, artifact] of [["reservation", reservation], ["permit", permit], ["receipt", receipt]]) {
       if (artifact.action_digest !== action.action_digest) return `The ${name} belongs to a different action.`;
     }
     if (permit.recourse_reservation_digest !== await digest(reservation)) return "The permit was issued against a different remedy.";
+    if (bundle.profile === "audit" && permit.simulation_digest && !bundle.simulation_result) return "The dry run is missing.";
     if (bundle.simulation_result && permit.simulation_digest !== await digest(bundle.simulation_result)) {
       return "The permit was issued against a different dry run.";
     }
     if (receipt.recourse_reservation_digest !== await digest(reservation)) return "The receipt names a different remedy.";
     if (receipt.action_permit_digest !== await digest(permit)) return "The receipt names a different permit.";
-    const evidence = await Promise.all((bundle.outcome_evidence ?? []).map(digest));
-    // A receipt-profile bundle carries the evidence digests without the evidence.
-    if (bundle.profile === "audit" && canonicalJson(evidence) !== canonicalJson(receipt.evidence_digests)) {
-      return "The receipt was signed over different evidence.";
-    }
+    const evidence = await Promise.all(bundle.outcome_evidence.map(digest));
+    const signedOver = canonicalJson(receipt.evidence_digests);
+    if (canonicalJson(bundle.evidence_manifest) !== signedOver) return "The evidence list is not the one in the receipt.";
+    // A receipt-profile bundle carries the evidence digests and nothing else.
+    const complete = bundle.profile === "audit" ? canonicalJson(evidence) === signedOver && action.proposal : evidence.length === 0;
+    if (!complete) return "The receipt was signed over different evidence.";
     const last = bundle.events.at(-1);
     if (receipt.event_chain_head !== last.event_hash) return "The receipt closes a different event chain.";
     const outcome = receipt.outcome;
