@@ -1301,8 +1301,14 @@ export class ConsequenceRail {
       record.unwinding = true;
       record.plan_held = false;
       this.transition(record, "UNWIND_DUE", "PLAN_UNWIND", { plan_id: planId, step: record.proposal.plan.step });
-      let view = await this.remediate(actionId);
-      if (view.state === "REMEDY_UNKNOWN") view = await this.reconcileRemedy(actionId);
+      try {
+        const { state } = await this.remediate(actionId);
+        if (state === "REMEDY_UNKNOWN") await this.reconcileRemedy(actionId);
+      } catch {
+        // The connector could not be reached. The step stays open, and the
+        // unwind stops below as it does for any other step it cannot confirm.
+      }
+      const view = this.inspect(actionId);
       this.eventStore.append(planId, "PLAN_STEP_UNWOUND", "rail", {
         step: record.proposal.plan.step,
         action_id: actionId,

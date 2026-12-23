@@ -74,7 +74,7 @@ export async function finishAction(rail, actionId) {
     return outcomeView(rail, actionId);
   }
   if (rail.inspect(actionId).state === "EXECUTED") await rail.verifyOutcome(actionId);
-  if (rail.inspect(actionId).state === "REMEDY_DUE") await rail.remediate(actionId);
+  if (["REMEDY_DUE", "UNWIND_DUE"].includes(rail.inspect(actionId).state)) await rail.remediate(actionId);
   if (rail.inspect(actionId).state === "REMEDY_UNKNOWN") await readable(() => rail.reconcileRemedy(actionId));
   // The result was known, but the connector failed while the case was closing.
   const record = rail.get(actionId);

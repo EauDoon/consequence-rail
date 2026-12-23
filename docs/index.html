@@ -80,6 +80,7 @@
     <p class="verdict" id="verdict" role="status">Checking</p>
     <dl class="facts" id="facts"></dl>
     <ul class="checks" id="checks"></ul>
+    <p class="hint" id="receipt-note" hidden>This bundle leaves out the proposal and the evidence, so no signature here covers the target it names.</p>
     <p class="hint">These are integrity checks. The command line also replays the lifecycle rules: <code>crctl bundle verify</code></p>
   </div>
 </section>
@@ -92,7 +93,7 @@
       <button type="button" role="tab" id="tab-connector" aria-controls="pane-connector" aria-selected="true"><strong>Describe the tool</strong><span>Four functions and a parameter list</span></button>
       <button type="button" role="tab" id="tab-run" aria-controls="pane-run" aria-selected="false" tabindex="-1"><strong>Run an action</strong><span>One call from proposal to receipt</span></button>
       <button type="button" role="tab" id="tab-mcp" aria-controls="pane-mcp" aria-selected="false" tabindex="-1"><strong>Give it to an agent</strong><span>As a gated MCP tool</span></button>
-      <button type="button" role="tab" id="tab-check" aria-controls="pane-check" aria-selected="false" tabindex="-1"><strong>Prove it works</strong><span>Seven checks with faults injected</span></button>
+      <button type="button" role="tab" id="tab-check" aria-controls="pane-check" aria-selected="false" tabindex="-1"><strong>Prove it works</strong><span>Eight checks with faults injected</span></button>
     </div>
     <div class="panes">
       <div class="pane" role="tabpanel" id="pane-connector" aria-labelledby="tab-connector" tabindex="0">

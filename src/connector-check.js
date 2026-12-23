@@ -7,7 +7,7 @@
 import { digest } from "./canonical.js";
 import { SystemClock } from "./clock.js";
 import { RailError } from "./errors.js";
-import { completeAction, runAction } from "./run-action.js";
+import { completeAction, finishAction, runAction } from "./run-action.js";
 import { ConsequenceRail } from "./rail.js";
 import { createDemoSigner, demoTrustedKeys } from "./signing.js";
 import { verifyBundle } from "./verify.js";
@@ -103,6 +103,21 @@ const CHECKS = [
     expect(view.outcome === "settled", `Expected settled, got ${view.outcome ?? view.state}.`);
     expect(target.connector.performCalls === 1, "perform ran more than once.");
     expectBundle(rail, target.connector, view.action_id);
+  }],
+  ["survives-lost-remedy", "A remedy whose response is lost is confirmed by observe", async (target, rail) => {
+    const request = target.connector.action(requestFor(target, "check-1"));
+    const { action_id: id, action_digest: actionDigest } = rail.propose(request.proposal);
+    rail.authorize(id, AUTHORIZE);
+    rail.reserveRecourse(id, request.reservation(request.proposal, actionDigest));
+    if (rail.requireSimulation) await rail.simulate(id);
+    rail.issuePermit(id);
+    await rail.execute(id, { fault: "duplicate" });
+    if ((await rail.verifyOutcome(id)).state !== "REMEDY_DUE") return "The duplicated effect left nothing to repair.";
+    await rail.remediate(id, { fault: "remedy-lost-response-after-commit" });
+    const view = await finishAction(rail, id);
+    expect(view.outcome === "compensated", `Expected compensated, got ${view.outcome ?? view.state}.`);
+    expectBundle(rail, target.connector, id);
+    return undefined;
   }],
   ["reports-no-effect", "A call that never started ends as no effect", async (target, rail) => {
     const view = await run(target, rail, "check-1", "lost-response-before-commit");

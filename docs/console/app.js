@@ -447,6 +447,7 @@
       return;
     }
     const failed = result.checks.filter((check) => check.problem).length;
+    $("receipt-note").hidden = bundle.profile !== "receipt";
     verdict(result.valid ? "Intact. Every check passes." : `Altered. ${failed} of ${result.checks.length} checks fail.`, !result.valid);
     $("facts").replaceChildren(...bundleFacts(bundle).map(([name, value]) => {
       const row = make("div");

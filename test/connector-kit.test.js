@@ -80,7 +80,7 @@ function shelf(overrides = {}, options = {}) {
 test("the example connector passes every conformance check", async () => {
   const report = await checkConnector(createNotesHarness);
   assert.deepEqual(report.checks.filter((item) => item.status !== "passed"), []);
-  assert.equal(report.checks.length, 7);
+  assert.equal(report.checks.length, 8);
   assert.equal(report.passed, true);
 });
 
@@ -96,7 +96,7 @@ test("the check finds a connector that is broken in one specific way", async () 
   const failed = async (overrides) =>
     (await checkConnector(harness(overrides))).checks.filter((item) => item.status === "failed").map((item) => item.id);
   assert.deepEqual(await failed({}), []);
-  assert.deepEqual(await failed({ remedy: async () => null }), ["repairs-duplicate", "unwinds"]);
+  assert.deepEqual(await failed({ remedy: async () => null }), ["repairs-duplicate", "survives-lost-remedy", "unwinds"]);
   assert.ok((await failed({ find: async () => ({ effect: "absent" }) })).includes("survives-lost-response"));
   assert.ok((await failed({ find: async () => ({ effect: "unknown" }) })).includes("settles"));
   assert.ok((await failed({ observe: async () => ({ writes: 1 }) })).includes("settles"));
@@ -258,6 +258,53 @@ test("a remedy without a confirmed result closes as disputed", async () => {
     assert.equal(view.outcome, "disputed");
     assert.equal(target.items.length, 2);
   }
+});
+
+test("a remedy whose response was lost is confirmed by observe, never repeated", async () => {
+  let online = true;
+  let calls = 0;
+  const build = (items) => ({
+    remedy: async ({ key, purpose }) => {
+      calls += 1;
+      const mine = items.filter((item) => item.key === key);
+      for (const item of purpose === "unwind" ? mine : mine.slice(1)) items.splice(items.indexOf(item), 1);
+      online = false;
+      throw new Error("timeout");
+    },
+    observe: async ({ key }) => {
+      if (!online) throw new Error("timeout");
+      const mine = items.filter((item) => item.key === key);
+      return { writes: mine.length, count: mine[0]?.count ?? null };
+    },
+  });
+  const repaired = shelf(build, { syntheticFaults: true });
+  const open = await repaired.act("put-1", { executeOptions: { fault: "duplicate" } });
+  assert.equal(open.state, "REMEDY_UNKNOWN");
+  online = true;
+  assert.equal((await finishAction(repaired.rail, open.action_id)).outcome, "compensated");
+
+  // The same loss during an unwind stops the plan and leaves the step open.
+  const { rail, connector, items } = shelf(build);
+  rail.openPlan({ plan_id: "plan_lost" });
+  const { action_id: id } = await runAction(rail, {
+    ...connector.action({
+      resource_id: "top", parameters: { count: 2 }, subject: SUBJECT, idempotency_key: "k", plan: { plan_id: "plan_lost", step: 1 },
+    }),
+    authorize: ALLOW,
+  });
+  assert.equal((await rail.unwindPlan("plan_lost")).state, "unwind_failed");
+  assert.throws(() => rail.commitPlan("plan_lost"), { code: "PLAN_BUSY" });
+  online = true;
+  assert.equal((await finishAction(rail, id)).outcome, "compensated");
+  assert.equal(rail.commitPlan("plan_lost").state, "committed");
+  assert.equal(items.length, 0);
+  assert.equal(calls, 2);
+});
+
+test("a parameter above the remedy limit is refused before the call", async () => {
+  const capped = shelf({ remedy_limit: 1 });
+  await assert.rejects(capped.act(), { code: "RECOURSE_INVALID" });
+  assert.equal(capped.items.length, 0);
 });
 
 test("the remedy limit covers the parameter, and custody decides the assurance mode", () => {

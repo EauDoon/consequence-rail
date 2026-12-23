@@ -315,7 +315,7 @@ export class McpGateway {
     // agent can come back with a signed decision for the digest it was shown.
     const callKey = digest({ tool: tool.name, arguments: args, idempotency_key: supplied ?? null });
     const finished = this.runs.get(callKey);
-    if (finished) return this.replay(callKey, finished);
+    if (finished) return this.replay(finished);
     let pending = this.pending.get(callKey);
     if (pending && isExpired(pending.proposal.expires_at, rail.clock.now())) {
       // A decision for an expired action could never execute. Propose afresh
@@ -324,7 +324,9 @@ export class McpGateway {
       pending = undefined;
     }
     if (!pending) {
-      if (this.pending.size >= MAX_PENDING) this.dropExpiredPending();
+      // Finished actions count against the rail's capacity as well, so the rail
+      // can fill up while this map still has room.
+      if (this.pending.size >= MAX_PENDING || rail.actions.size >= rail.maxActions) this.dropExpiredPending();
       if (this.pending.size >= MAX_PENDING) {
         return railFailure(new RailError("ACTION_CAPACITY_REACHED", "Too many gated calls await authorization."));
       }
@@ -372,7 +374,7 @@ export class McpGateway {
     }
     // The authorizer hook is awaited. The same call may have started meanwhile.
     const started = this.runs.get(callKey);
-    if (started) return this.replay(callKey, started);
+    if (started) return this.replay(started);
     if (decision === null || decision === undefined) {
       return textResult(
         `Authorization required for ${tool.gate.action_type}. Have a trusted authorizer sign action_digest ` +
@@ -393,14 +395,24 @@ export class McpGateway {
       // can still be attached on the next call.
       return railFailure(error, reference);
     }
-    const run = this.runPermitted(tool, pending, reference);
-    if (this.runs.size >= MAX_REMEMBERED_RUNS) this.runs.delete(this.runs.keys().next().value);
+    const run = { action_id: pending.action_id, result: this.runPermitted(tool, pending, reference) };
+    if (this.runs.size >= MAX_REMEMBERED_RUNS) this.forgetOldestFinishedRun();
     this.runs.set(callKey, run);
-    const result = await run;
+    const result = await run.result;
     // Refused before the connector was called: nothing happened and the
     // connector has not seen the idempotency key, so the call may be repeated.
     if (rail.inspect(pending.action_id).permit_uses === 0) this.runs.delete(callKey);
     return result;
+  }
+
+  /** An open action is never forgotten: a repeat is the only way to finish it. */
+  forgetOldestFinishedRun() {
+    for (const [callKey, { action_id: id }] of this.runs) {
+      if (FINISHED_STATES.has(this.rail.inspect(id).state)) {
+        this.runs.delete(callKey);
+        return;
+      }
+    }
   }
 
   dropPending(callKey, pending) {
@@ -420,17 +432,19 @@ export class McpGateway {
    * If the first run left the action open, try once more to finish it before
    * answering: ask the target what happened, or run the remedy that is due.
    */
-  async replay(callKey, run) {
-    let result = await run;
+  async replay(run) {
+    const recorded = run.result;
+    let result = await recorded;
     const { action_id: id, action_digest: actionDigest, state } = result.structuredContent;
     if (!FINISHED_STATES.has(state)) {
-      if (this.runs.get(callKey) === run) {
-        this.runs.set(callKey, finishAction(this.rail, id).then(
+      // Repeats that arrive together share one attempt.
+      if (run.result === recorded) {
+        run.result = finishAction(this.rail, id).then(
           (view) => this.outcomeResult(view, { action_id: id, action_digest: actionDigest }),
           (error) => this.openResult(error, { action_id: id, action_digest: actionDigest }),
-        ));
+        );
       }
-      result = await (this.runs.get(callKey) ?? run);
+      result = await run.result;
     }
     // While the action is open, a new key could repeat an effect that exists.
     const again = FINISHED_STATES.has(result.structuredContent.state)

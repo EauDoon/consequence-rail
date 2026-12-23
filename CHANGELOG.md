@@ -15,7 +15,7 @@ of the package version below.
 
 - `defineConnector` builds a connector from four functions: perform, find, observe and remedy. It handles commitments, reservations, idempotency keys, permits and evidence. The [connector guide](docs/connector-guide.md) and `examples/notes-connector.js` show a complete one.
 - `runAction` takes a proposal to its outcome in one call. `finishAction` picks up an action whose target did not answer.
-- `crctl connector check <module>` runs a connector through seven checks with injected faults on a scratch target.
+- `crctl connector check <module>` runs a connector through eight checks with injected faults on a scratch target.
 - `src/index.js` is the public entry point. The package has `exports` and `bin` entries, so it can be installed from GitHub and run with `npx`. It is still not published to npm.
 - `docs/index.html` is an interactive console: seven recorded runs on a track diagram, and a receipt verifier that runs in the browser.
 - `rail.revoke` and `POST /v0/actions/{action_id}/revoke` withdraw one action before it executes and release its recourse.

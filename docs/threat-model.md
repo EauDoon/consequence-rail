@@ -59,7 +59,7 @@ If the first call left the action open, the repeat finishes it: it asks the
 connector for the status, or runs the reserved remedy that is due. A call refused before execution releases its recourse. On revision
 2026-07-28 the HTTP transport refuses headers that do not match the body.
 
-Residual risk: the last 1,000 results are held in memory, for all callers of
+Residual risk: about 1,000 finished results are held in memory, for all callers of
 one gateway. After a restart, or once a result is dropped, protection rests on
 the event log and on the connector's own idempotency.
 
