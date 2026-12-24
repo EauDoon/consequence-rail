@@ -103,7 +103,7 @@ This MCP server config runs the synthetic ticket example. Reading comments is fr
 }
 ```
 
-Keep `--allow-git=root`: npm 12 and later refuse a package from Git without it, and earlier versions ignore it.
+Keep `--allow-git=root`: npm 12 and later refuse a package from Git without it. The command also works on npm 10 and 11.
 
 To gate your own tool, pass `connector.tool({ name, description })` to `McpGateway`. The gateway answers clients on MCP 2026-07-28 and on the two handshake revisions before it. Over HTTP it also checks OAuth scopes. See the [architecture](docs/architecture.md) and [API specification](api/openapi.json).
 

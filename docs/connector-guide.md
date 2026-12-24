@@ -15,9 +15,11 @@ Node.js 20 or newer. There are no other packages to install.
 npm install --allow-git=root github:EauDoon/consequence-rail
 ```
 
-npm 12 and later refuse a package from Git without that flag. Earlier versions
-ignore it. Add the line `allow-git=root` to your project's `.npmrc` as well,
-because `npm ci` on npm 12 needs the same permission.
+npm 12 and later refuse a package from Git without that flag. On npm 12, add the
+line `allow-git=root` to your project's `.npmrc` as well, because `npm ci` needs
+the same permission. `root` permits only the Git packages that your own project
+names. On late npm 11 releases, where the default permits all of them, that line
+can stop a package that itself depends on Git.
 
 Then `import { defineConnector } from "consequence-rail"`. The package is not
 on the npm registry. Pin a release, for example
