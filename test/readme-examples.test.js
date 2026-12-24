@@ -49,3 +49,16 @@ test("README expected-result blocks match real crctl output", () => {
     );
   }
 });
+
+test("documented installs from GitHub carry the permission npm 12 asks for", () => {
+  for (const path of ["README.md", "docs/connector-guide.md", "docs/index.html"]) {
+    const text = readFileSync(repoPath(path), "utf8");
+    // An npm command on one line, or the args array of an MCP client config.
+    const installs = [
+      ...text.matchAll(/^(?:npm install|npx) .*github:EauDoon\/.*$/gmu),
+      ...text.matchAll(/"args": \[[^\]]*github:EauDoon\/[^\]]*\]/gu),
+    ];
+    assert.ok(installs.length > 0, `${path} has no install command`);
+    for (const [command] of installs) assert.match(command, /--allow-git=root/u, `${path}: ${command}`);
+  }
+});
