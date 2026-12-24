@@ -11,6 +11,10 @@ of the package version below.
 
 ## [Unreleased]
 
+### Fixed
+
+- The documented install and MCP server commands work on npm 12, which refuses a package from Git without `--allow-git=root`. Before, an MCP client that followed the README could not start the server.
+
 ## [2.2.0] - 2026-12-23
 
 This release lets you put your own tool behind the rail. It is the first GitHub Release since v0.4.0. Versions 2.0.0 and 2.1.0 were source versions only, and their changes are in `CHANGELOG.md`.

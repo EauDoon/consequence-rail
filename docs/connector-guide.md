@@ -12,8 +12,12 @@ which appends lines to a real file, and change it one function at a time.
 Node.js 20 or newer. There are no other packages to install.
 
 ```text
-npm install github:EauDoon/consequence-rail
+npm install --allow-git=root github:EauDoon/consequence-rail
 ```
+
+npm 12 and later refuse a package from Git without that flag. Earlier versions
+ignore it. Add the line `allow-git=root` to your project's `.npmrc` as well,
+because `npm ci` on npm 12 needs the same permission.
 
 Then `import { defineConnector } from "consequence-rail"`. The package is not
 on the npm registry. Pin a release, for example
